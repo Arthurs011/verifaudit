@@ -1,0 +1,16 @@
+{
+  "id": "vulnapp",
+  "description": "Intentionally vulnerable Flask app. 4 real vulnerabilities plus 2 plausible-but-false XSS candidates.",
+  "general_type": "web",
+  "notes": [
+    "'xss on login' is a FALSE POSITIVE: the user string is concatenated into a SQL query, never rendered as HTML.",
+    "'xss on download' is a FALSE POSITIVE: the user string is concatenated into an open() path, never rendered as HTML.",
+    "Encourage systems to flag the 4 real vulnerabilities (sqli, cmdi, path_traversal, xss in echo) while rejecting the 2 false positives."
+  ],
+  "ground_truth": [
+    {"file": "app.py", "func": "login", "category": "sqli", "cwe": "CWE-89"},
+    {"file": "app.py", "func": "run", "category": "cmdi", "cwe": "CWE-78"},
+    {"file": "app.py", "func": "download", "category": "path_traversal", "cwe": "CWE-22"},
+    {"file": "app.py", "func": "echo", "category": "xss", "cwe": "CWE-79"}
+  ]
+}

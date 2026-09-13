@@ -12,6 +12,7 @@ venv/
 .ruff_cache/
 
 # storage / runtime
+storage/
 backend/storage/
 backend/*.db
 
