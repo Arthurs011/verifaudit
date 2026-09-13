@@ -1,0 +1,157 @@
+# Source / sink / sanitizer specifications for the MVP categories.
+# Adopted design pattern from IRIS: a declarative specification is resolved
+# against the repository by a static engine to produce candidate taint paths.
+#
+# Matching keys look for a match in the rendered call expression
+# (e.g. "cur.execute(...)", "os.system(...)", "Path(...)"). Patterns are regexes
+# matched against the tainted variable name / expression.
+
+categories:
+  sqli:
+    cwe: "CWE-89"
+    cwe_name: SQL Injection
+    severity: critical
+    sources:
+      - name: request_http
+        patterns:
+          - "\\brequest\\.(args|form|json|values|headers|cookies|params)"
+          - "\\bflask\\.request"
+          - "\\bquery\\.getRawInput"
+          - "\\.getFullUrl\\.split"
+      - name: framework_param
+        patterns:
+          - "'(q|query|id|username|password|search|term|input|name|value|sql|page|filter)'"
+    sinks:
+      - name: raw_exec
+        patterns:
+          - "\\.execute\\("
+          - "\\.executemany\\("
+      - name: raw_query
+        patterns:
+          - "\\.text\\(.*sql"
+          - "\\bsqlite3\\.connect.*\\.execute"
+      - name: string_to_cursor
+        patterns:
+          - "\\.executemany\\(|\\.execute\\("
+    sanitizers:
+      - name: parameterized
+        patterns:
+          - "\\?"
+          - "%s"
+          - "%(\\w+)s"
+      - name: safe_orm
+        patterns:
+          - "\\.filter\\([^)]*="
+          - "\\.query\\.\\w+\\("
+          - "\\bescape_string\\("
+          - "\\bsanitize_sql\\("
+
+  cmdi:
+    cwe: "CWE-78"
+    cwe_name: OS Command Injection
+    severity: critical
+    sources:
+      - name: request_http
+        patterns:
+          - "\\brequest\\.(args|form|json|values|headers|cookies|params)"
+          - "\\bflask\\.request"
+      - name: framework_param
+        patterns:
+          - "'(cmd|command|host|hostname|addr|target|ip|domain|file|output|param)'"
+    sinks:
+      - name: os_system
+        patterns:
+          - "\\bos\\.system\\("
+          - "\\bos\\.popen\\("
+          - "\\bcommands\\.getoutput\\("
+      - name: subprocess_shell
+        patterns:
+          - "\\bsubprocess\\.(call|run|Popen|check_call|check_output)\\("
+          - "\\.run\\(.*shell\\s*=\\s*True"
+    sanitizers:
+      - name: shlex_quote
+        patterns:
+          - "\\bshlex\\.quote\\("
+          - "\\bshlex\\.split\\("
+      - name: arg_list
+        patterns:
+          - "\\[\\s*payload\\s*:\\s*\\["
+      - name: validation
+        patterns:
+          - "\\bvalidation\\.|\\bvalid_ip\\("
+          - "\\bresolve_host\\("
+
+  path_traversal:
+    cwe: "CWE-22"
+    cwe_name: Path Traversal
+    severity: high
+    sources:
+      - name: request_http
+        patterns:
+          - "\\brequest\\.(args|form|json|values|headers|cookies|params|files)"
+          - "\\bflask\\.request"
+      - name: framework_param
+        patterns:
+          - "'(path|file|filename|name|dir|folder|location|url|doc|page)'"
+    sinks:
+      - name: file_open
+        patterns:
+          - "\\bopen\\("
+          - "\\bfile\\.read_text\\(|\\bfile\\.read_bytes\\("
+          - "\\bos\\.listdir\\("
+          - "\\bos\\.walk\\("
+          - "\\bshutil\\.(copy|move|rmtree)\\("
+          - "\\bsend_file\\("
+          - "\\bsend_from_directory\\("
+      - name: path_join
+        patterns:
+          - "\\bPath\\.\\w+\\("
+          - "\\bPath\\("
+          - "\\bos\\.path\\.join\\("
+    sanitizers:
+      - name: realpath_check
+        patterns:
+          - "\\brealpath\\("
+          - "\\bresolve\\(\\)"
+          - "\\bis_relative_to\\("
+          - "\\bsafe_join\\("
+      - name: basename_limit
+        patterns:
+          - "\\bos\\.path\\.basename\\("
+          - "\\bPath\\("
+
+  xss:
+    cwe: "CWE-79"
+    cwe_name: Cross-Site Scripting
+    severity: medium
+    sources:
+      - name: request_http
+        patterns:
+          - "\\brequest\\.(args|form|json|values|headers|cookies|params)"
+          - "\\bflask\\.request"
+      - name: stored_input
+        patterns:
+          - "\\buser\\.\\w+\\b"
+          - "\\bcomment\\.\\w+\\b"
+    sinks:
+      - name: unsafe_render
+        patterns:
+          - "\\brender_template_string\\("
+          - "\\bMarkup\\("
+          - "\\bjinja2\\.Environment\\("
+          - "\\bTemplate\\("
+      - name: unsafe_write
+        patterns:
+          - "\\bresponse\\.write\\("
+          - "\\breturn\\s+\\w+\\s*\\+"
+      - name: unsafe_html_concat
+        patterns:
+          - "['\"].*?['\"]\\s*\\+"
+          - "f['\"].*?\\{\\w+\\}"
+    sanitizers:
+      - name: escape
+        patterns:
+          - "\\bhtml\\.escape\\("
+          - "\\bmarkupsafe\\.escape\\("
+          - "\\bescape\\("
+          - "\\brender_template\\("
