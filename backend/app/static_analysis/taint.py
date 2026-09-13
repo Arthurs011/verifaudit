@@ -83,12 +83,30 @@ def _contains_placeholder(expr: str) -> bool:
 
 
 class _TaintEngine:
-    def __init__(self, specs: dict[str, Spec], func_index: dict, source: str, file: str):
+    def __init__(
+        self,
+        specs: dict[str, Spec],
+        func_index: dict,
+        source: str,
+        file: str,
+        modules: dict[str, dict[str, FunctionInfo]] | None = None,
+        interproc: bool = True,
+        depth: int = 0,
+    ):
         self.specs = specs
         self.func_index = func_index  # qualified name -> {source, params, calls, file, path}
         self.source = source
         self.src_lines = source.splitlines()
         self.file = file
+        self.interproc = interproc
+        self.depth = depth
+        self.current_func = ""
+        self.all_funcs: dict[str, FunctionInfo] = {}
+        if modules:
+            for funcs in modules.values():
+                for qual, info in funcs.items():
+                    if qual != "__source__":
+                        self.all_funcs[qual] = info
         self.candidates: list[ReachCandidate] = []
 
     # ---- taint propagation ------------------------------------------------
@@ -133,6 +151,15 @@ class _TaintEngine:
         callee = call.callee
         args = call.args
         kws = call.keyword_args
+
+        # ---- interprocedural: propagate taint through repo-internal calls
+        if self.interproc:
+            internal = self._resolve_internal_callee(callee)
+            if internal is not None:
+                bound = self._bind_call_args(internal, args, kws, env)
+                if self.depth < MAX_INTERPROC_DEPTH and bound:
+                    self._sink_through_callee(call, internal, bound, getattr(self, "call_chain", None))
+                return  # internal callee: never a library sink / sanitizer here
 
         for key, spec in self.specs.items():
             # ---- sink detection
@@ -184,6 +211,81 @@ class _TaintEngine:
             if self._match_any(call.expr, spec._sanitizer_re):
                 self._mark_sanitized(env, args, spec)
                 continue
+
+    # ---- interprocedural helpers ------------------------------------------
+
+    def _resolve_internal_callee(self, callee: str) -> str | None:
+        if not callee:
+            return None
+        if callee in self.all_funcs:
+            return callee
+        base = callee.split(".")[-1]
+        matches = [q for q in self.all_funcs if q == base or q.endswith("." + base)]
+        return sorted(matches, key=len)[0] if matches else None
+
+    def _bind_call_args(
+        self, qual: str, args: list[str], kws: dict[str, str], env: dict[str, _Taint]
+    ) -> dict[str, _Taint]:
+        params = self.all_funcs[qual].params
+        bound: dict[str, _Taint] = {}
+        for i, p in enumerate(params):
+            t = self._tainted(env, args[i]) if i < len(args) else None
+            for k, v in kws.items():
+                if k == p:
+                    kwt = self._tainted(env, v)
+                    t = kwt if t is None else t
+                    break
+            if t is not None:
+                bound[p] = t
+        return bound
+
+    def _sink_through_callee(
+        self, call: CallInfo, qual: str, bound: dict[str, _Taint], caller_chain: list[str] | None = None
+    ) -> None:
+        chain = list(caller_chain) if caller_chain else []
+        if self.current_func and (not chain or chain[-1] != self.current_func):
+            chain.append(self.current_func)
+        eng_chain = chain + [qual]
+        g_info = self.all_funcs[qual]
+        meta = self.func_index.get(qual, {})
+        g_file = meta.get("file", self.file)
+        eng = _TaintEngine(
+            self.specs,
+            self.func_index,
+            "\n".join(g_info.source_lines) or self.source,
+            g_file,
+            modules=None,
+            interproc=True,
+            depth=self.depth + 1,
+        )
+        eng.all_funcs = self.all_funcs
+        eng.current_func = qual
+        eng.call_chain = eng_chain
+        env = {
+            p: _Taint(source_expr=t.source_expr, expr=t.expr, sanitized_for=set(t.sanitized_for))
+            for p, t in bound.items()
+        }
+        start = len(eng.candidates)
+        eng._walk(g_info.node.body, env)
+        for c in eng.candidates[start:]:
+            first = not c.cross_function
+            if first:
+                c.func = qual
+                c.target_func = qual
+                c.file = g_file
+            c.cross_function = True
+            if first:
+                c.checks.setdefault("interprocedural", True)
+                c.checks["callee"] = qual
+                c.evidence["interprocedural"] = True
+                c.evidence["callee"] = qual
+                if self.current_func:
+                    c.checks["caller"] = self.current_func
+                    c.evidence["caller"] = self.current_func
+                c.checks["call_chain"] = eng_chain
+                c.evidence["call_chain"] = eng_chain
+            c.evidence["call_site_line"] = call.line
+            self.candidates.append(c)
 
     def _process_expr(self, node: ast.expr, env: dict[str, _Taint]) -> None:
         calls = [c for c in ast.walk(node) if isinstance(c, ast.Call)]
@@ -280,14 +382,16 @@ class _TaintEngine:
     # ---- public scan -------------------------------------------------------
 
     def scan_function(self, fn: FunctionInfo, env: dict[str, _Taint] | None = None) -> list[ReachCandidate]:
+        self.current_func = fn.name
         if env is None:
             env = {p: _Taint(source_expr="", expr=p) for p in fn.params}
         start = len(self.candidates)
         self._walk(fn.node.body, env)
         new = self.candidates[start:]
         for c in new:
-            c.func = fn.name
-            c.target_func = fn.name or fn.name
+            if not c.cross_function:
+                c.func = fn.name
+                c.target_func = fn.name
         return new
 
 
@@ -318,7 +422,7 @@ def scan_repo(
     caps: list[ReachCandidate] = []
     for file, funcs in modules.items():
         source = funcs.get("__source__", "")
-        engine = _TaintEngine(specs, func_index, source, file)
+        engine = _TaintEngine(specs, func_index, source, file, modules=modules)
         for name, fn in funcs.items():
             if name == "__source__":
                 continue
