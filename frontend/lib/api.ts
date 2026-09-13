@@ -1,0 +1,152 @@
+// API client + types mirroring backend/app/schemas.py and api/routes.py.
+
+export type AuditStatus =
+  | "pending"
+  | "ingesting"
+  | "analyzing"
+  | "static_analysis"
+  | "graphing"
+  | "reasoning"
+  | "patching"
+  | "testing"
+  | "reporting"
+  | "completed"
+  | "failed";
+
+export interface Audit {
+  id: string;
+  name: string;
+  repo_url: string | null;
+  repo_branch: string;
+  status: AuditStatus;
+  security_score: number | null;
+  summary: Record<string, unknown>;
+  error: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface Finding {
+  id: string;
+  category: string;
+  cwe: string;
+  cwe_name: string;
+  severity: string;
+  title: string;
+  description: string;
+  confidence: string;
+  verification_status: string;
+  affected_file: string;
+  affected_function: string | null;
+  source: string | null;
+  sink: string | null;
+  source_snippet: string | null;
+  sink_snippet: string | null;
+  has_patch: boolean;
+  patch_verified: boolean;
+}
+
+export interface SourceSinkPath {
+  id: string;
+  path_repr: string;
+  nodes: unknown[];
+  edges: unknown[];
+}
+
+export interface TestCase {
+  id: string;
+  file_name: string;
+  content: string;
+  result_on_original: string | null;
+  result_on_patched: string | null;
+  attempted: boolean;
+}
+
+export interface FindingDetail extends Finding {
+  source_sink_paths: SourceSinkPath[];
+  evidence: Record<string, unknown>;
+  verifications: {
+    id: string;
+    classification: string;
+    rationale: string;
+    checks: Record<string, { pass: boolean; note: string }>;
+  }[];
+  patches: {
+    id: string;
+    diff: string;
+    before: string;
+    after: string;
+    verified: boolean;
+    description: string;
+  }[];
+  test_cases: TestCase[];
+}
+
+export interface TimelineEvent {
+  stage: string;
+  message: string;
+  detail: Record<string, unknown>;
+  at: string;
+}
+
+export interface EvalMode {
+  precision: number;
+  recall: number;
+  f1: number;
+  fpr: number;
+  tp: number;
+  fp: number;
+  fn: number;
+  tn: number;
+  llm_calls?: number;
+  security_score?: number;
+  patch_claims?: number;
+  verified_patches?: number;
+}
+
+export interface EvalReport {
+  benchmark: string;
+  ground_truth: string[];
+  candidates: string[];
+  modes: Record<string, EvalMode>;
+}
+
+export interface EvalPayload {
+  summaries: EvalReport[];
+  reports: unknown[];
+}
+
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
+
+export class ApiError extends Error {}
+
+async function get<T>(path: string): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { cache: "no-store" });
+  if (!res.ok) {
+    throw new ApiError(`${res.status} ${res.statusText} (GET ${path})`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  audits: () => get<Audit[]>("/api/audits"),
+  audit: (id: string) => get<Audit>(`/api/audits/${id}`),
+  timeline: (id: string) => get<TimelineEvent[]>(`/api/audits/${id}/timeline`),
+  findings: (id: string) => get<Finding[]>(`/api/audits/${id}/findings`),
+  finding: (auditId: string, findingId: string) =>
+    get<FindingDetail>(`/api/audits/${auditId}/findings/${findingId}`),
+  report: (id: string) => get<{ markdown: string }>(`/api/audits/${id}/report`),
+  latestEvaluation: () => get<EvalPayload>("/api/evaluations/latest"),
+};
+
+export async function createAudit(repoUrl: string, branch = "main") {
+  const res = await fetch(`${API_BASE}/api/audits`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ repo_url: repoUrl, branch }),
+  });
+  if (!res.ok) throw new ApiError(`${res.status} ${res.statusText}`);
+  return res.json() as Promise<{ id: string; status: string }>;
+}

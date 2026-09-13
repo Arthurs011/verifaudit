@@ -1,0 +1,64 @@
+"use client";
+
+import Link from "next/link";
+import type { Finding } from "@/lib/api";
+import { severityColor, statusColor, statusLabel } from "@/lib/format";
+import { Chip } from "@/components/ui";
+
+export function FindingsTable({ auditId, findings }: { auditId: string; findings: Finding[] }) {
+  return (
+    <table className="w-full text-left text-sm">
+      <thead className="border-b border-slate-200 text-xs text-slate-500">
+        <tr>
+          <th className="px-5 py-3">CWE</th>
+          <th className="px-5 py-3">Location</th>
+          <th className="px-5 py-3">Sink</th>
+          <th className="px-5 py-3">Severity</th>
+          <th className="px-5 py-3">Status</th>
+          <th className="px-5 py-3">Patch</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100">
+        {findings.length === 0 && (
+          <tr>
+            <td colSpan={6} className="px-5 py-8 text-center text-slate-400">
+              No findings recorded.
+            </td>
+          </tr>
+        )}
+        {findings.map((f) => (
+          <tr key={f.id} className="hover:bg-slate-50">
+            <td className="px-5 py-3">
+              <Link href={`/audits/${auditId}/findings/${f.id}`} className="font-medium text-sky-700 hover:underline">
+                {f.cwe}
+              </Link>
+              <div className="text-xs text-slate-500">{f.cwe_name}</div>
+            </td>
+            <td className="px-5 py-3">
+              <span className="font-mono text-xs">{f.affected_file}</span>
+              {f.affected_function && (
+                <span className="font-mono text-xs text-slate-500">::{f.affected_function}</span>
+              )}
+            </td>
+            <td className="max-w-xs truncate px-5 py-3 font-mono text-xs text-slate-600">{f.sink}</td>
+            <td className="px-5 py-3">
+              <Chip text={f.severity} color={severityColor(f.severity)} />
+            </td>
+            <td className="px-5 py-3">
+              <Chip text={statusLabel(f.verification_status)} color={statusColor(f.verification_status)} />
+            </td>
+            <td className="px-5 py-3">
+              {f.has_patch ? (
+                <span className={`text-xs font-medium ${f.patch_verified ? "text-emerald-600" : "text-amber-600"}`}>
+                  {f.patch_verified ? "verified" : "generated"}
+                </span>
+              ) : (
+                <span className="text-xs text-slate-400">—</span>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

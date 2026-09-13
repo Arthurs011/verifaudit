@@ -133,12 +133,13 @@ def get_finding(audit_id: str, finding_id: str) -> dict:
         f = db.get(SecurityFinding, finding_id)
         if not f or f.audit_id != audit_id:
             raise HTTPException(status_code=404, detail="Finding not found")
-        d = FindingDetailOut.model_validate(f, from_attributes=True).model_dump()
-        d["source_sink_paths"] = [{"id": p.id, "path_repr": p.path_repr, "nodes": p.nodes, "edges": p.edges} for p in f.source_sink_paths]
-        d["verifications"] = [{"id": v.id, "classification": v.classification.value, "rationale": v.rationale, "checks": v.checks} for v in f.verifications]
-        d["patches"] = [{"id": p.id, "diff": p.diff, "before": p.before, "after": p.after, "verified": p.verified, "description": p.description} for p in f.patches]
-        d["test_cases"] = [{"id": t.id, "file_name": t.file_name, "content": t.content, "result_on_original": t.result_on_original.value if t.result_on_original else None, "result_on_patched": t.result_on_patched.value if t.result_on_patched else None, "attempted": t.attempted} for t in f.test_cases]
-        return d
+        base = FindingOut.model_validate(f, from_attributes=True).model_dump()
+        base["evidence"] = f.evidence or {}
+        base["source_sink_paths"] = [{"id": p.id, "path_repr": p.path_repr, "nodes": p.nodes, "edges": p.edges} for p in f.source_sink_paths]
+        base["verifications"] = [{"id": v.id, "classification": v.classification.value, "rationale": v.rationale, "checks": v.checks} for v in f.verifications]
+        base["patches"] = [{"id": p.id, "diff": p.diff, "before": p.before, "after": p.after, "verified": p.verified, "description": p.description} for p in f.patches]
+        base["test_cases"] = [{"id": t.id, "file_name": t.file_name, "content": t.content, "result_on_original": t.result_on_original.value if t.result_on_original else None, "result_on_patched": t.result_on_patched.value if t.result_on_patched else None, "attempted": t.attempted} for t in f.test_cases]
+        return base
     finally:
         db.close()
 
@@ -155,3 +156,18 @@ def get_report(audit_id: str) -> dict:
         return {"markdown": "# Report pending\n"}
     finally:
         db.close()
+
+
+@router.get("/api/evaluations/latest")
+def latest_evaluation() -> dict:
+    """Return the most recent evaluation report (a parsed eval_*.json) or a 404."""
+    here = Path(__file__).resolve().parent.parent.parent  # backend/
+    candidates = [
+        here / "storage" / "results" / "evaluation",
+        here.parent / "storage" / "results" / "evaluation",
+    ]
+    files = sorted({f for base in candidates for f in base.glob("eval_*.json")}, key=lambda p: p.stat().st_mtime)
+    if not files:
+        raise HTTPException(status_code=404, detail="No evaluation report found yet")
+    import json
+    return json.loads(files[-1].read_text())
