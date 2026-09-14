@@ -1,0 +1,116 @@
+import io
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from app.repository.ingest import (
+    IngestionError,
+    _copy_tree,
+    _size_mb,
+    current_commit,
+    ingest,
+    ingest_github,
+    ingest_zip,
+    is_zip_upload,
+)
+
+
+def _zip_bytes(name="repo"):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(f"{name}/app.py", "def f():\n    return 1\n")
+        zf.writestr(f"{name}/requirements.txt", "flask\n")
+    return buf.getvalue()
+
+
+def test_ingest_zip_unwraps_single_folder(tmp_path):
+    dest = tmp_path / "audit" / "repo"
+    out = ingest_zip("id", _zip_bytes(), dest)
+    assert (out / "app.py").exists()
+    assert (dest / "repo").exists() is False
+
+
+def test_ingest_zip_flat_archive(tmp_path):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("app.py", "pass")
+    dest = tmp_path / "repo"
+    out = ingest_zip("id", buf.getvalue(), dest)
+    assert (out / "app.py").exists()
+
+
+def test_ingest_zip_rejects_bad_file(tmp_path):
+    with pytest.raises(IngestionError):
+        ingest_zip("id", b"not a zip", tmp_path / "repo")
+
+
+def test_ingest_zip_clears_existing_destination(tmp_path):
+    dest = tmp_path / "repo"
+    (tmp_path / "old").mkdir()
+    dest.mkdir()
+    (dest / "stale.py").write_text("old")
+    out = ingest_zip("id", _zip_bytes(), dest)
+    assert not (out / "stale.py").exists()
+
+
+def test_ingest_local_directory_copies(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "app.py").write_text("x = 1")
+    dest = tmp_path / "dest" / "repo"
+    out = ingest_github("id", str(src), "main", dest, local_only=True)
+    assert (out / "app.py").exists()
+
+
+def test_ingest_dispatches_local_path():
+    from app.config import REPOS_DIR
+
+    assert is_zip_upload("repo.zip")
+    assert is_zip_upload("data:application/octet-stream;base64,AA")
+    assert not is_zip_upload("https://github.com/x/y")
+
+    with pytest.raises(IngestionError):
+        ingest("id", None, "main", _unused())
+
+    with pytest.raises(IngestionError):
+        ingest("id", "x.zip", "main", _unused())
+
+
+def test_ingest_github_clone_failure_raises(tmp_path, monkeypatch):
+    class BoomRepo:
+        @staticmethod
+        def clone_from(*a, **k):
+            raise RuntimeError("no network")
+
+    monkeypatch.setattr("app.repository.ingest.Repo", BoomRepo)
+    with pytest.raises(IngestionError):
+        ingest_github("id", "https://example.invalid/repo.git", "main", tmp_path / "repo")
+
+
+def test_copy_tree_ignores_internal_dirs(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "keep.py").write_text("k")
+    (src / ".venv").mkdir()
+    (src / ".venv" / "lib.py").write_text("v")
+    (src / ".git").mkdir()
+    dst = tmp_path / "dst"
+    dst.mkdir()
+    _copy_tree(src, dst)
+    assert (dst / "keep.py").exists()
+    assert not (dst / ".venv").exists()
+    assert not (dst / ".git").exists()
+
+
+def test_size_mb_computes(tmp_path):
+    (tmp_path / "a.txt").write_text("x" * 1024 * 1024)
+    assert _size_mb(tmp_path) == pytest.approx(1.0, abs=0.1)
+
+
+def test_current_commit_none_for_non_git(tmp_path):
+    assert current_commit(tmp_path) is None
+
+
+def _unused():
+    return Path("/unused")

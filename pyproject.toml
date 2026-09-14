@@ -1,0 +1,33 @@
+[project]
+name = "ai-security-auditor"
+version = "0.1.0"
+description = "Neurosymbolic AI security auditor: deterministic taint analysis + LLM reasoner + evidence verification + sandboxed patch regression."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi==0.141.1",
+    "uvicorn[standard]==0.52.4",
+    "pydantic==2.13.5",
+    "pydantic-settings==2.15.0",
+    "SQLAlchemy==2.0.52",
+    "python-multipart==0.0.32",
+    "httpx==0.28.1",
+    "requests==2.34.2",
+    "python-dotenv==1.2.3",
+    "GitPython==3.1.62",
+    "PyYAML==6.0.3",
+    "Pygments==2.21.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.1.1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["backend"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]

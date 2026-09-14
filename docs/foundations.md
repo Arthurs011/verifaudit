@@ -5,6 +5,23 @@ copy or rename them; we adopt their *patterns*, adapt their ideas to a Python
 MVP, preserve licenses/citations, and build a substantially different system
 around them.
 
+## Testing
+
+Run from the repo root with `python3 -m pytest` (backend on `PYTHONPATH` via
+`pyproject.toml`). The 160-test suite is intentionally offline:
+
+- unit — AST model, taint engine (intra/interprocedural, subprocess shell-flag,
+  parameterization), specs, ingest/analyzer/graph, the three agents, evidence
+  verification, regression + patch application, reporting, metrics, benchmark
+  and SEC-bench adapters, sandbox, config, ORM.
+- integration — full `run_audit` pipeline on a local vulnerable repo with the
+  LLM stubbed, the REST API via `TestClient` with the audit runner stubbed, and
+  static-mode evaluation over a scratch benchmark.
+
+Tests set `DATABASE_URL`, `SANDBOX_MODE=local`, and `PATCH_ENABLED=false` before
+any application import (see `tests/conftest.py`) so the suite needs no network,
+Docker, or an LLM key.
+
 ## 1. IRIS — neurosymbolic vulnerability detection
 - Repo: https://github.com/iris-sast/iris — License: MIT
 - Paper: "IRIS: A Neurosymbolic Framework for Vulnerability Detection"

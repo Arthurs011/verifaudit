@@ -76,6 +76,7 @@ ai-security-auditor/
 ├─ docker-compose.yml
 ├─ docs/foundations.md   design deep-dive
 └─ THIRD_PARTY.md        IRIS / SEC-bench / CodeQL notices
+tests/             pytest suite (160 tests across unit + integration)
 ```
 
 ## Quickstart (no Docker)
@@ -145,6 +146,22 @@ Backend env vars (see `backend/app/config.py`): `LLM_API_KEY`, `LLM_MODEL`,
 `LLM_BASE_URL`, `SANDBOX_MODE` (`auto|docker|local`), `VERIFICATION_ENABLED`,
 `IRIS_BACKEND_ENABLED`. Frontend: `NEXT_PUBLIC_API_BASE`.
 
+## Testing
+
+```bash
+cd backend && python3 -m venv .venv && .venv/bin/pip install -e ..[dev]
+python3 -m pytest          # run from repo root
+```
+
+The suite (160 tests) covers the AST model, taint engine (incl. interprocedural
+and shell-flag cases), specs, repository ingest/analyzer/graph, all three
+agents, evidence verification, regression runner + patch application, report
+generation, evaluation metrics/benchmark/SEC-bench adapter, sandbox, ORM, and
+three integration paths (full pipeline off-line with a fake LLM, the REST API,
+and static evaluation on a local benchmark). Unit tests run fully offline;
+integration tests stub the LLM and patch verification so no network or Docker
+is required.
+
 ## Roadmap
 
 - [x] Deterministic MVP pipeline (reproduce → patch → re-verify) on Python flask-style apps
@@ -152,6 +169,7 @@ Backend env vars (see `backend/app/config.py`): `LLM_API_KEY`, `LLM_MODEL`,
 - [x] Next.js dashboard (graphs, diffs, evidence)
 - [x] Interprocedural taint propagation (call-chain depth ≤ 2)
 - [x] Docker packaging + docs
+- [x] Test suite (160 unit + integration tests, offline)
 - [ ] More curated benchmark cases (frameworks, generators, libs)
 - [ ] SEC-bench integration (schema adapter ready; needs local benchmark data)
 - [ ] Cross-language (JS/TS) taint specs

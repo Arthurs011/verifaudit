@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from ..audit import run_audit
-from ..config import get_settings
+from ..config import REPOS_DIR, get_settings
 from ..database import SessionLocal
 from ..models import Audit, AuditStatus, EvidenceVerification, SecurityFinding, SourceSinkPath, Patch
 from ..repository.ingest import ingest_zip
@@ -37,13 +37,12 @@ def create_audit(body: AuditCreate) -> dict:
     db = SessionLocal()
     try:
         audit_id = uuid.uuid4().hex
-        settings = get_settings()
         audit = Audit(
             id=audit_id,
             name=f"audit-{audit_id[:8]}",
             repo_url=body.repo_url,
             repo_branch=body.branch,
-            repo_path=str(settings.REPOS_DIR / audit_id / "repo"),
+            repo_path=str(REPOS_DIR / audit_id / "repo"),
             status=AuditStatus.PENDING,
         )
         db.add(audit)
@@ -61,8 +60,7 @@ def upload_audit(file: UploadFile, branch: str = "main") -> dict:
     try:
         audit_id = uuid.uuid4().hex
         content = file.file.read()
-        settings = get_settings()
-        repo_path = settings.REPOS_DIR / audit_id / "repo"
+        repo_path = REPOS_DIR / audit_id / "repo"
         ingest_zip(audit_id, content, repo_path)
         audit = Audit(
             name=f"audit-{audit_id[:8]}",

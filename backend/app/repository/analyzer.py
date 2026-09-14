@@ -64,7 +64,7 @@ def _collect_deps(root: Path) -> list[str]:
         if fname.endswith(".txt"):
             for line in text.splitlines():
                 line = line.strip()
-                if line and not line.startswith(("#", "-", "http", "git+")):
+                if line and not line.startswith(("#", "-", "http://", "https://", "git+")):
                     deps.add(re.split(r"[<>=!~;]", line, 1)[0].strip())
         elif fname == "pyproject.toml":
             for line in text.splitlines():
