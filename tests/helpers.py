@@ -48,6 +48,26 @@ def login(user):
     cur.execute("SELECT * FROM users WHERE name = ?", (user,))
 '''
 
+SQLI_CONCAT_PARAM_SRC = '''
+import sqlite3
+from flask import request
+
+def login():
+    user = request.args.get("user")
+    cur = sqlite3.connect("app.db").cursor()
+    cur.execute("SELECT * FROM users WHERE name = '" + user + "' AND active = ?", (1,))
+'''
+
+SQLI_TAINTED_PARAM_SRC = '''
+import sqlite3
+from flask import request
+
+def login():
+    user = request.args.get("user")
+    cur = sqlite3.connect("app.db").cursor()
+    cur.execute("SELECT * FROM users WHERE name = ?", (user,))
+'''
+
 SUBPROCESS_ARGLIST_SRC = '''
 import subprocess
 from flask import request

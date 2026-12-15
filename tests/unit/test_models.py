@@ -8,7 +8,6 @@ from app.models import (
     SecurityFinding,
     VerificationStatus,
 )
-from app.database import SessionLocal
 
 
 def _seed(db) -> tuple[Audit, SecurityFinding]:

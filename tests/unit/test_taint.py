@@ -3,7 +3,9 @@ from tests.helpers import (
     INTERPROC_SRC,
     PARAM_SAFE_SRC,
     PT_SRC,
+    SQLI_CONCAT_PARAM_SRC,
     SQLI_SRC,
+    SQLI_TAINTED_PARAM_SRC,
     SUBPROCESS_ARGLIST_SRC,
     SUBPROCESS_SHELL_SRC,
     XSS_SRC,
@@ -27,6 +29,17 @@ def test_sqli_source_to_sink():
 def test_sqli_parameterized_safe():
     cands = taint_candidates({"app.py": PARAM_SAFE_SRC})
     assert not [c for c in cands if c["category"] == "sqli"], cands
+
+
+def test_sqli_placeholder_in_same_query_keeps_candidate():
+    cands = taint_candidates({"app.py": SQLI_CONCAT_PARAM_SRC})
+    sqli = [c for c in cands if c["category"] == "sqli"]
+    assert sqli, _cats(cands)
+
+
+def test_sqli_placeholder_with_bound_taint_is_safe():
+    cands = taint_candidates({"app.py": SQLI_TAINTED_PARAM_SRC})
+    assert not [c for c in cands if c["category"] == "sqli"], _cats(cands)
 
 
 def test_cmdi_os_system():

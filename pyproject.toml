@@ -23,6 +23,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest==9.1.1",
+    "ruff==0.14.4",
 ]
 
 [tool.pytest.ini_options]
@@ -31,3 +32,6 @@ pythonpath = ["backend"]
 filterwarnings = [
     "ignore::DeprecationWarning",
 ]
+
+[tool.ruff]
+target-version = "py310"

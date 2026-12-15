@@ -28,8 +28,9 @@ export default async function AuditsPage() {
   }
   return (
     <div className="space-y-6">
-      <header>
+      <header className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Audits</h1>
+        <Link href="/audits/new" className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white">New audit</Link>
       </header>
       <Card className="p-0">
         <table className="w-full text-left text-sm">
@@ -49,7 +50,7 @@ export default async function AuditsPage() {
             {audits.length === 0 && (
               <tr>
                 <td colSpan={8} className="px-5 py-10 text-center text-slate-400">
-                  No audits yet. Create one via the API (POST /api/audits) or by uploading a zip.
+                  No audits yet. <Link href="/audits/new" className="text-sky-700 underline">Create one</Link> (upload ZIP or GitHub URL).
                 </td>
               </tr>
             )}
@@ -82,12 +83,7 @@ export default async function AuditsPage() {
         </table>
       </Card>
       <p className="text-xs text-slate-400">
-        To start an audit:{" "}
-        <code className="rounded bg-slate-100 px-1 py-0.5">
-          curl -X POST localhost:8000/api/audits -d{" "}
-          {"'{\"repo_url\":\"/path/to/repo\",\"branch\":\"main\"}'"}
-        </code>{" "}
-        (local paths and GitHub URLs both work)
+        Tip: local repo paths are disabled by default in the API for safety; use upload/GitHub URL or set <code className="rounded bg-slate-100 px-1 py-0.5">ALLOW_LOCAL_REPO_PATHS=true</code> for trusted local evaluation.
       </p>
     </div>
   );

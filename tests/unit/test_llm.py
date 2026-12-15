@@ -60,7 +60,7 @@ def test_chat_builds_message_list(monkeypatch):
             return None
 
         def json(self):
-            return {"choices": [{"message": {"content": f"<text>"}}], "usage": {"total_tokens": 3}}
+            return {"choices": [{"message": {"content": "<text>"}}], "usage": {"total_tokens": 3}}
 
     captured = {}
 

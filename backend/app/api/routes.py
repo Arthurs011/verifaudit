@@ -5,22 +5,38 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from ..audit import run_audit
 from ..config import REPOS_DIR, get_settings
 from ..database import SessionLocal
-from ..models import Audit, AuditStatus, EvidenceVerification, SecurityFinding, SourceSinkPath, Patch
-from ..repository.ingest import ingest_zip
-from ..reporting.report import render_markdown
-from ..schemas import AuditCreate, AuditOut, FindingOut, FindingDetailOut, AuditTimeline
+from ..models import Audit, AuditStatus, SecurityFinding
+from ..repository.ingest import IngestionError, ingest_zip
+from ..schemas import AuditCreate, AuditOut, FindingOut, AuditTimeline
+from .auth import require_api_key
 
 router = APIRouter()
 
 
 def _db() -> Session:
     return SessionLocal()
+
+
+def _read_upload(file: UploadFile) -> bytes:
+    """Read the upload body with a hard cap (never trust client headers)."""
+    limit = get_settings().max_upload_mb * 1024 * 1024
+    chunks = []
+    total = 0
+    while True:
+        chunk = file.file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(status_code=413, detail=f"Upload exceeds {get_settings().max_upload_mb} MB limit")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _background(audit_id: str, url: str, branch: str) -> None:
@@ -32,7 +48,7 @@ def _background(audit_id: str, url: str, branch: str) -> None:
 
 
 @router.post("/api/audits")
-def create_audit(body: AuditCreate) -> dict:
+def create_audit(body: AuditCreate, _: None = Depends(require_api_key)) -> dict:
     import uuid
     db = SessionLocal()
     try:
@@ -54,12 +70,12 @@ def create_audit(body: AuditCreate) -> dict:
 
 
 @router.post("/api/audits/upload")
-def upload_audit(file: UploadFile, branch: str = "main") -> dict:
+def upload_audit(file: UploadFile, branch: str = "main", _: None = Depends(require_api_key)) -> dict:
     import uuid
     db = SessionLocal()
     try:
         audit_id = uuid.uuid4().hex
-        content = file.file.read()
+        content = _read_upload(file)
         repo_path = REPOS_DIR / audit_id / "repo"
         ingest_zip(audit_id, content, repo_path)
         audit = Audit(
@@ -73,6 +89,8 @@ def upload_audit(file: UploadFile, branch: str = "main") -> dict:
         db.commit()
         threading.Thread(target=_background, args=(audit.id, "(upload)", branch), daemon=True).start()
         return {"id": audit.id, "status": audit.status.value}
+    except IngestionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     finally:
         db.close()
 
@@ -152,6 +170,26 @@ def get_report(audit_id: str) -> dict:
         if a.report_path and Path(a.report_path).exists():
             return {"markdown": Path(a.report_path).read_text()}
         return {"markdown": "# Report pending\n"}
+    finally:
+        db.close()
+
+
+@router.get("/api/audits/{audit_id}/export")
+def export_audit(audit_id: str) -> dict:
+    db = SessionLocal()
+    try:
+        a = db.get(Audit, audit_id)
+        if not a:
+            raise HTTPException(status_code=404, detail="Audit not found")
+        findings = []
+        for f in a.findings:
+            item = FindingOut.model_validate(f, from_attributes=True).model_dump()
+            item["evidence"] = f.evidence or {}
+            item["verifications"] = [{"id": v.id, "classification": v.classification.value, "rationale": v.rationale, "checks": v.checks} for v in f.verifications]
+            item["patches"] = [{"id": p.id, "diff": p.diff, "before": p.before, "after": p.after, "verified": p.verified, "description": p.description} for p in f.patches]
+            findings.append(item)
+        md = Path(a.report_path).read_text() if a.report_path and Path(a.report_path).exists() else "# Report pending\n"
+        return {"audit": AuditOut.model_validate(a, from_attributes=True).model_dump(), "findings": findings, "report_markdown": md}
     finally:
         db.close()
 

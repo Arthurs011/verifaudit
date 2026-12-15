@@ -8,17 +8,15 @@ real evidence as it accumulates.
 
 from __future__ import annotations
 
-import re
 from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
 from .agents.llm import LLMClient
-from .agents.patch_generator import Patch, build_patch, generate_patch
+from .agents.patch_generator import build_patch, generate_patch
 from .agents.security_reasoner import reason_over_candidate
 from .config import REPOS_DIR, get_settings
-from .database import init_db
 from .models import (
     Audit,
     AuditStatus,
@@ -159,7 +157,6 @@ def run_audit(audit: Audit, db: Session, repo_url: str | None, branch: str) -> A
         # Patch + regression for non-false-positive findings
         audit.status = AuditStatus.PATCHING
         db.commit()
-        runner = SandboxRunner()
         for f in findings:
             if f.verification_status == VerificationStatus.FALSE_POSITIVE or not settings.patch_enabled:
                 continue

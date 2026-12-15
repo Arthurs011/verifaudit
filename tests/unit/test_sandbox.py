@@ -1,4 +1,3 @@
-from pathlib import Path
 
 from app.sandbox.runner import RunResult, SandboxRunner
 
@@ -56,6 +55,72 @@ def test_local_env_sets_path_and_pythonpath(tmp_path):
     env = _local_env(tmp_path)
     assert str(tmp_path / ".venv" / "bin") in env["PATH"]
     assert env["PYTHONPATH"] == str(tmp_path)
+
+
+def test_local_env_strips_secrets(tmp_path):
+    import os
+
+    from app.sandbox.runner import _local_env
+
+    os.environ["LLM_API_KEY"] = "super-secret-value"
+    os.environ["SOME_TOKEN"] = "another-secret"
+    try:
+        env = _local_env(tmp_path)
+        assert "LLM_API_KEY" not in env
+        assert "SOME_TOKEN" not in env
+    finally:
+        os.environ.pop("LLM_API_KEY", None)
+        os.environ.pop("SOME_TOKEN", None)
+
+
+def test_run_python_script_local_runs_in_venv(tmp_path):
+    runner = SandboxRunner(mode="local")
+    out = tmp_path / "w"
+    out.mkdir()
+    r = runner.run_python_script("print('run-local')", out, setup_requirements=True)
+    assert r.exit_code == 0
+    assert "run-local" in r.stdout
+    assert r.mode == "local"
+
+
+def test_run_python_script_docker_uses_run_docker(tmp_path, monkeypatch):
+    runner = SandboxRunner(mode="docker")
+    calls = {}
+
+    def fake_run_docker(argv, cwd, env):
+        calls["argv"] = argv
+        calls["cwd"] = cwd
+        calls["env"] = env
+        return RunResult(exit_code=0, stdout="container", stderr="", duration_seconds=1.0)
+
+    monkeypatch.setattr(runner, "_run_docker", fake_run_docker)
+    out = tmp_path / "w"
+    out.mkdir()
+    r = runner.run_python_script("print('x')", out, setup_requirements=False)
+    assert r.stdout == "container"
+    assert calls["argv"][0] == "python"
+    assert calls["argv"][1].startswith("/workspace/repo/")
+
+
+def test_docker_timeout_kills_container_by_name(tmp_path, monkeypatch):
+    import subprocess
+
+    from app.sandbox.runner import SandboxRunner
+
+    runner = SandboxRunner(mode="docker")
+    kills = []
+
+    def fake_run(cmd, *a, **k):
+        if cmd[0] == "docker" and cmd[1] == "kill":
+            kills.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        raise subprocess.TimeoutExpired(cmd=cmd, timeout=0)
+
+    monkeypatch.setattr("app.sandbox.runner.subprocess.run", fake_run)
+    res = runner._run_docker(["python", "-c", "import time; time.sleep(5)"], tmp_path, None)
+    assert res.timeout is True
+    assert kills, "docker kill should be invoked on timeout"
+    assert kills[0][-1].startswith("audit-")
 
 
 def test_docker_mode_requires_engine(tmp_path):

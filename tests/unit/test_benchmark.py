@@ -33,7 +33,9 @@ def test_discover_benchmarks_finds_manifests(tmp_path):
 
 
 def test_discover_benchmarks_missing_dir():
-    assert discover_benchmarks(tmp_path_nonexistent := __import__("pathlib").Path("/nope")) == []
+    import pathlib
+
+    assert discover_benchmarks(pathlib.Path("/nope")) == []
 
 
 def test_load_benchmark_sets_root(tmp_path):
@@ -44,7 +46,7 @@ def test_load_benchmark_sets_root(tmp_path):
 
 
 def test_ground_truth_tuples_normalizes(tmp_path):
-    root = _manifest(tmp_path, "b1")
+    _manifest(tmp_path, "b1")
     m = load_benchmark("b1", tmp_path)
     gt = ground_truth_tuples(m)
     assert ("app.py", "login", "sqli") in gt

@@ -13,7 +13,6 @@ verification layers to precision (false-positive reduction).
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
@@ -21,7 +20,7 @@ from ..agents.llm import LLMClient
 from ..agents.security_reasoner import reason_over_candidate
 from ..audit import run_audit
 from ..database import init_db
-from ..models import Audit, AuditStatus
+from ..models import Audit
 from ..repository.analyzer import scan_repo
 from ..static_analysis.run import run_static_scan
 from .benchmark import candidate_tuple, ground_truth_tuples
@@ -131,7 +130,7 @@ def run_benchmark(manifest: dict, modes: list[str], db: Session) -> dict:
 
 
 def summarize(results: dict) -> dict:
-    from .metrics import evaluate_performance, macro_average
+    from .metrics import evaluate_performance
 
     gt = set(tuple(x) for x in results["ground_truth"])
     cand = set(tuple(x) for x in results["candidates"])

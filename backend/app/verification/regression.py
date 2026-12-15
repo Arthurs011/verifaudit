@@ -23,7 +23,7 @@ from ..agents.regression_test_generator import (
     generate_security_test,
 )
 from ..config import get_settings
-from ..repository.analyzer import RepoIndex, _is_test_file
+from ..repository.analyzer import RepoIndex
 from ..sandbox.runner import RunResult, SandboxRunner
 
 
@@ -95,7 +95,7 @@ def apply_patch_to_copy(repo_path: Path, dest: Path, file_path: str, func: str, 
     if loc is None:
         return False
     start, end, indent = loc
-    after_lines = [l if (not l.strip() or l.startswith(indent)) else indent + l for l in after_code.splitlines()]
+    after_lines = [line if (not line.strip() or line.startswith(indent)) else indent + line for line in after_code.splitlines()]
     lines = source.splitlines()
     new_lines = lines[: start - 1] + after_lines + lines[end:]
     source = "\n".join(new_lines)
@@ -142,8 +142,6 @@ class SecurityRegressionRunner:
         patch_after: str | None,
         patch_imports: list[str] | None = None,
     ) -> RegressionOutcome:
-        file = candidate.get("file", "")
-        func = candidate.get("func", "") or candidate.get("target_func", "")
         out = RegressionOutcome()
         self._patch_imports = patch_imports or []
         attempts = max(1, self.settings.regenerate_regression_max_attempts)

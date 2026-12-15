@@ -30,8 +30,8 @@ def import_ground_truth(path: str | Path) -> list[dict]:
     p = Path(path)
     entries: list[dict] = []
     if p.suffix == ".jsonl" or p.name.endswith(".jsonl"):
-        lines = [l for l in p.read_text().splitlines() if l.strip()]
-        items = [json.loads(l) for l in lines]
+        lines = [line for line in p.read_text().splitlines() if line.strip()]
+        items = [json.loads(line) for line in lines]
     else:
         data = json.loads(p.read_text())
         items = data if isinstance(data, list) else data.get("cases", data.get("ground_truth", [data]))

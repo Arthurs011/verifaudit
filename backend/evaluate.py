@@ -17,12 +17,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import mean
 
+# The evaluation CLI is a trusted, local-only entry point: it audits benchmark
+# directories directly on disk. Enable local repo paths BEFORE settings are
+# first loaded (get_settings() is cached).
+os.environ["ALLOW_LOCAL_REPO_PATHS"] = "1"
+
 from app.database import SessionLocal, init_db
-from app.evaluation.benchmark import discover_benchmarks, load_benchmark
+from app.evaluation.benchmark import discover_benchmarks
 from app.evaluation.runner import run_benchmark, summarize
 from app.evaluation.secbench_adapter import export_valuation
 

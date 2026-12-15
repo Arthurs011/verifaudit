@@ -14,7 +14,7 @@ from pathlib import Path
 
 from git import Repo
 
-from ..config import REPOS_DIR, get_settings
+from ..config import get_settings
 
 
 class IngestionError(RuntimeError):
@@ -38,6 +38,39 @@ def _validate_size(path: Path) -> None:
         )
 
 
+def _safe_zip_members(zf: zipfile.ZipFile, dest: Path) -> list[zipfile.ZipInfo]:
+    """Return extractable members, rejecting zip-slip and zip-bomb archives.
+
+    Validated *before* any bytes are written to disk: member paths must stay
+    inside `dest`, no absolute entries, and total uncompressed size is capped
+    so malicious multi-GB bombs never get expanded.
+    """
+    settings = get_settings()
+    dest = Path(dest).resolve()
+    max_uncompressed = settings.max_repo_size_mb * 1024 * 1024
+    safe: list[zipfile.ZipInfo] = []
+    total = 0
+    for info in zf.infolist():
+        name = info.filename
+        if "__MACOSX" in name.replace("\\", "/") or name in (".DS_Store", ""):
+            continue
+        target = (dest / name).resolve()
+        if not target.is_relative_to(dest):
+            raise IngestionError(f"Archive member escapes the target directory: {name}")
+        if info.is_dir():
+            safe.append(info)
+            continue
+        total += info.file_size
+        if total > max_uncompressed or info.file_size > max_uncompressed:
+            raise IngestionError(
+                f"Archive uncompressed size exceeds the {settings.max_repo_size_mb} MB limit"
+            )
+        safe.append(info)
+    if len(safe) > settings.max_ingest_files:
+        raise IngestionError(f"Archive contains more than {settings.max_ingest_files} entries")
+    return safe
+
+
 def ingest_zip(audit_id: str, zip_bytes: bytes, repo_path: Path) -> Path:
     """Extract an uploaded ZIP into the per-audit destination."""
     repo_path = Path(repo_path)
@@ -45,13 +78,17 @@ def ingest_zip(audit_id: str, zip_bytes: bytes, repo_path: Path) -> Path:
         shutil.rmtree(repo_path)
     repo_path.mkdir(parents=True, exist_ok=True)
 
+    settings = get_settings()
+    if len(zip_bytes) > settings.max_upload_mb * 1024 * 1024:
+        raise IngestionError(f"Upload exceeds the {settings.max_upload_mb} MB limit")
+
     tmp = repo_path.parent / "upload.zip"
     tmp.write_bytes(zip_bytes)
     try:
         with zipfile.ZipFile(tmp) as zf:
-            members = [m for m in zf.namelist() if "__MACOSX" not in m]
+            members = _safe_zip_members(zf, repo_path)
             zf.extractall(repo_path, members)
-    except zipfile.BadZipFile as exc:
+    except (zipfile.BadZipFile, zipfile.LargeZipFile) as exc:
         raise IngestionError("Uploaded file is not a valid ZIP archive") from exc
     finally:
         tmp.unlink(missing_ok=True)
@@ -138,11 +175,22 @@ def is_zip_upload(repo_url: str) -> bool:
 
 
 def ingest(audit_id: str, repo_url: str | None, branch: str, repo_path: Path) -> Path:
-    """High-level entry point. repo_url may be a real URL or a local dir path."""
+    """High-level entry point. repo_url may be a real URL or a local dir path.
+
+    Local directory paths are deliberately restricted: accepting arbitrary
+    server paths from an untrusted caller would expose file contents through
+    the audit report (file disclosure). They are only honoured when
+    `allow_local_repo_paths` is enabled (trusted CLI evaluation / tests).
+    """
     if not repo_url:
         raise IngestionError("repo_url is required")
     if is_zip_upload(repo_url):
         raise IngestionError("ZIP uploads must go through the /upload endpoint")
     if Path(repo_url).exists():
+        if not get_settings().allow_local_repo_paths:
+            raise IngestionError(
+                "Local repository paths are not allowed; set ALLOW_LOCAL_REPO_PATHS=1 "
+                "in a trusted environment to audit a local directory"
+            )
         return ingest_github(audit_id, str(Path(repo_url).resolve()), branch, repo_path, local_only=True)
     return ingest_github(audit_id, repo_url, branch, repo_path, local_only=False)

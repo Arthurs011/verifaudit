@@ -13,7 +13,7 @@ import ast
 import re
 from dataclasses import dataclass, field
 
-from .ast_model import CallInfo, FunctionInfo, extract_functions, unparse
+from .ast_model import CallInfo, FunctionInfo, unparse
 from .specs import Spec, get_specs
 
 MAX_INTERPROC_DEPTH = 2
@@ -147,7 +147,6 @@ class _TaintEngine:
         return any(p.search(expr) for p in patterns)
 
     def _analyze_call(self, call: CallInfo, env: dict[str, _Taint]) -> None:
-        found: list[ReachCandidate] = []
         callee = call.callee
         args = call.args
         kws = call.keyword_args
@@ -170,11 +169,18 @@ class _TaintEngine:
                         continue
                     checks: dict = {"category": key, "parameterized": False, "shell_flag": False}
                     sanitized = False
-                    param_arg = args[min(i + 1, len(args) - 1)] if len(args) > i + 1 else ""
-                    if key == "sqli" and _contains_placeholder(" ".join(args)):
-                        checks["parameterized"] = True
-                        sanitized = True
-                        if self._tainted(env, param_arg) is not None and not _contains_placeholder(arg) and "?" not in arg and "%s" not in arg and "%(" not in arg:
+                    if key == "sqli":
+                        # A placeholder only means "parameterized" when the
+                        # tainted value is NOT interpolated into the query text
+                        # itself. If a placeholder-bearing query argument also
+                        # references the tainted source (e.g.
+                        # `"..." + user + " ... %s"`), the taint still reaches
+                        # the sink through concatenation and must be reported.
+                        query_args = [a for a in args if _contains_placeholder(a)]
+                        checks["parameterized"] = bool(query_args)
+                        if query_args and not any(
+                            self._tainted(env, a) is not None for a in query_args
+                        ):
                             sanitized = True
                     elif key == "cmdi" and "subprocess" in callee:
                         shell_flag = any(

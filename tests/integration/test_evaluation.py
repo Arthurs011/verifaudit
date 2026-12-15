@@ -2,7 +2,7 @@ import json
 
 from app.database import SessionLocal, init_db
 from app.evaluation.runner import collect_static, run_benchmark, summarize
-from tests.helpers import CMDI_SRC, SQLI_SRC, write_repo_files
+from tests.helpers import CMDI_SRC, SQLI_SRC
 
 
 def _make_benchmark(tmp_path, bench_id="b-sqli-cmdi") -> dict:

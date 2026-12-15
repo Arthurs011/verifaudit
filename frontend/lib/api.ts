@@ -122,10 +122,17 @@ const API_BASE =
 
 export class ApiError extends Error {}
 
+function authHeaders(): HeadersInit {
+  if (typeof window === "undefined") return {};
+  const k = window.localStorage.getItem("auditor_api_key")?.trim();
+  return k ? { "X-API-Key": k } : {};
+}
+
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, { cache: "no-store" });
+  const res = await fetch(`${API_BASE}${path}`, { cache: "no-store", headers: authHeaders() });
   if (!res.ok) {
-    throw new ApiError(`${res.status} ${res.statusText} (GET ${path})`);
+    const body = await res.text().catch(() => "");
+    throw new ApiError(`${res.status} ${res.statusText} (GET ${path})${body ? `: ${body}` : ""}`);
   }
   return res.json() as Promise<T>;
 }
@@ -144,9 +151,38 @@ export const api = {
 export async function createAudit(repoUrl: string, branch = "main") {
   const res = await fetch(`${API_BASE}/api/audits`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ repo_url: repoUrl, branch }),
   });
-  if (!res.ok) throw new ApiError(`${res.status} ${res.statusText}`);
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new ApiError(`${res.status} ${res.statusText}${body ? `: ${body}` : ""}`);
+  }
   return res.json() as Promise<{ id: string; status: string }>;
+}
+
+export async function uploadAudit(file: File, branch = "main") {
+  const fd = new FormData();
+  fd.append("file", file);
+  const res = await fetch(`${API_BASE}/api/audits/upload?branch=${encodeURIComponent(branch)}`, {
+    method: "POST",
+    headers: { ...authHeaders() },
+    body: fd,
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new ApiError(`${res.status} ${res.statusText}${body ? `: ${body}` : ""}`);
+  }
+  return res.json() as Promise<{ id: string; status: string }>;
+}
+
+export function setApiKey(key: string) {
+  if (typeof window === "undefined") return;
+  const v = key.trim();
+  if (v) window.localStorage.setItem("auditor_api_key", v);
+  else window.localStorage.removeItem("auditor_api_key");
+}
+export function getApiKey(): string {
+  if (typeof window === "undefined") return "";
+  return window.localStorage.getItem("auditor_api_key") ?? "";
 }

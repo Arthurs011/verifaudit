@@ -40,6 +40,63 @@ def test_ingest_zip_flat_archive(tmp_path):
     assert (out / "app.py").exists()
 
 
+def _zip_single(name, content=b"EVIL"):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(name, content)
+    return buf.getvalue()
+
+
+def test_ingest_zip_rejects_path_traversal(tmp_path):
+    dest = tmp_path / "repo"
+    with pytest.raises(IngestionError):
+        ingest_zip("id", _zip_single("../escape.py"), dest)
+    assert not (tmp_path / "escape.py").exists()
+
+
+def test_ingest_zip_rejects_absolute_member(tmp_path):
+    dest = tmp_path / "repo"
+    with pytest.raises(IngestionError):
+        ingest_zip("id", _zip_single("/etc/passwd"), dest)
+
+
+def test_ingest_zip_rejects_oversized_upload(tmp_path, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "max_upload_mb", 0)
+    with pytest.raises(IngestionError):
+        ingest_zip("id", _zip_single("app.py"), tmp_path / "repo")
+
+
+def test_ingest_zip_rejects_uncompressed_bomb(tmp_path, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "max_repo_size_mb", 0)
+    with pytest.raises(IngestionError):
+        ingest_zip("id", _zip_single("big.py", b"x" * 4096), tmp_path / "repo")
+
+
+def test_ingest_rejects_local_path_by_default(tmp_path, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "allow_local_repo_paths", False)
+    src = tmp_path / "src"
+    src.mkdir()
+    with pytest.raises(IngestionError):
+        ingest("id", str(src), "main", tmp_path / "dest")
+
+
+def test_ingest_allows_local_path_when_enabled(tmp_path, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "allow_local_repo_paths", True)
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "app.py").write_text("x = 1")
+    out = ingest("id", str(src), "main", tmp_path / "dest")
+    assert (out / "app.py").exists()
+
+
 def test_ingest_zip_rejects_bad_file(tmp_path):
     with pytest.raises(IngestionError):
         ingest_zip("id", b"not a zip", tmp_path / "repo")
@@ -64,7 +121,6 @@ def test_ingest_local_directory_copies(tmp_path):
 
 
 def test_ingest_dispatches_local_path():
-    from app.config import REPOS_DIR
 
     assert is_zip_upload("repo.zip")
     assert is_zip_upload("data:application/octet-stream;base64,AA")

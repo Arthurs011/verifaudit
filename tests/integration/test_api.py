@@ -1,7 +1,5 @@
 import io
-import threading as real_threading
 import zipfile
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -85,7 +83,6 @@ def test_list_audits_ordered_and_scoped(client, stub_audit_run):
     rows = client.get("/api/audits?limit=50").json()
     assert len(rows) >= 2
     assert rows[0]["status"] in ("completed", "pending")
-    first_id = rows[0]["id"]
     r = client.get("/api/audits/not-a-real-id")
     assert r.status_code == 404
 
@@ -105,3 +102,18 @@ def test_get_report_pending_when_no_report(client, stub_audit_run):
     r = client.get(f"/api/audits/{audit_id}/report")
     assert r.status_code == 200
     assert "# Report pending" in r.json()["markdown"]
+
+def test_mutating_endpoints_require_api_key_when_configured(client, stub_audit_run, monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setenv("API_KEY", "secret")
+    get_settings.cache_clear()
+    try:
+        r = client.post("/api/audits", json={"repo_url": "https://example.test/repo.git"})
+        assert r.status_code == 401
+        r = client.post("/api/audits", json={"repo_url": "https://example.test/repo.git"}, headers={"X-API-Key": "secret"})
+        assert r.status_code == 200
+        # read endpoints remain open
+        assert client.get("/api/health").status_code == 200
+    finally:
+        monkeypatch.delenv("API_KEY", raising=False)
+        get_settings.cache_clear()

@@ -39,12 +39,19 @@ class Settings(BaseSettings):
     sandbox_timeout_seconds: int = 120
     sandbox_memory_limit_mb: int = 2048
     sandbox_cpu_limit: float = 1.0
+    sandbox_pids_limit: int = 256
     sandbox_network_disabled: bool = True
     docker_image: str = "python:3.11-slim"
 
     # Ingestion
     max_repo_size_mb: int = 200
+    max_upload_mb: int = 200
+    max_ingest_files: int = 20000
     ingest_timeout_seconds: int = 600
+    # Local directory paths as `repo_url` are only accepted when enabled.
+    # Turned on by the evaluation CLI (trusted) and test harness; the REST
+    # surface keeps it off to avoid arbitrary server-path disclosure.
+    allow_local_repo_paths: bool = False
 
     # Static analysis
     iris_backend_enabled: bool = False
@@ -54,6 +61,9 @@ class Settings(BaseSettings):
     verification_enabled: bool = True
     patch_enabled: bool = True
     regenerate_regression_max_attempts: int = 4
+
+    # Auth (optional). When set, mutating/read endpoints require this key.
+    api_key: str = ""
 
     def ensure_dirs(self) -> None:
         for d in (STORAGE_DIR, REPOS_DIR, RESULTS_DIR, WORKSPACES_DIR, REPORT_DIR):

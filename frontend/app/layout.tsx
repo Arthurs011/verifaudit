@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ApiKeyBox } from "@/components/api-key-box";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -10,6 +11,7 @@ export const metadata: Metadata = {
 const NAV = [
   { href: "/", label: "Dashboard" },
   { href: "/audits", label: "Audits" },
+  { href: "/audits/new", label: "New audit" },
   { href: "/evaluation", label: "Evaluation" },
 ];
 
@@ -38,6 +40,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 </Link>
               ))}
             </nav>
+            <ApiKeyBox />
           </aside>
           <main className="min-w-0 flex-1 px-8 py-8">{children}</main>
         </div>
