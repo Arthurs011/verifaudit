@@ -83,3 +83,20 @@ def test_snippet_sliding_window_long():
 def test_fmt_checks_empty_and_populated():
     assert _fmt_checks({}) == "none recorded"
     assert "shell_flag" in _fmt_checks({"shell_flag": True})
+
+
+def test_reasoner_skips_network_when_api_key_empty(monkeypatch):
+    import httpx
+    from app.agents.llm import LLMClient
+    from app.config import Settings
+
+    def boom(*a, **k):
+        raise AssertionError("httpx.post must not be called when API key is empty")
+
+    monkeypatch.setattr(httpx, "post", boom)
+    _, func_index = _index()
+    idx = type("Idx", (), {"function_index": func_index})()
+    client = LLMClient(Settings(llm_api_key=""))
+    verdict = reason_over_candidate({"category": "sqli", "cwe": "CWE-89", "line": 1}, idx, client)
+    assert verdict.is_vulnerable is True
+    assert "not configured" in verdict.reason

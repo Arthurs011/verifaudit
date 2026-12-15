@@ -79,6 +79,7 @@ def upload_audit(file: UploadFile, branch: str = "main", _: None = Depends(requi
         repo_path = REPOS_DIR / audit_id / "repo"
         ingest_zip(audit_id, content, repo_path)
         audit = Audit(
+            id=audit_id,
             name=f"audit-{audit_id[:8]}",
             repo_url="(upload)",
             repo_branch=branch,

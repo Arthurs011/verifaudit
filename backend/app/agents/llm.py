@@ -17,6 +17,10 @@ class LLMClient:
         self.base_url = self.settings.llm_base_url.rstrip("/")
         self.total_tokens = 0
 
+    @property
+    def is_configured(self) -> bool:
+        return bool((self.api_key or "").strip())
+
     def complete(
         self,
         messages: list[dict],
@@ -58,6 +62,8 @@ class LLMClient:
                     raise httpx.HTTPStatusError(
                         "429 rate limited", request=resp.request, response=resp
                     )
+                if 400 <= resp.status_code < 500:
+                    resp.raise_for_status()
                 resp.raise_for_status()
                 data = resp.json()
                 content = data["choices"][0]["message"]["content"]
@@ -67,6 +73,12 @@ class LLMClient:
                 )
                 self.total_tokens += int(total)
                 return content, int(total)
+            except httpx.HTTPStatusError as exc:
+                if exc.response is not None and 400 <= exc.response.status_code < 500 and exc.response.status_code != 429:
+                    raise RuntimeError(f"LLM client error ({exc.response.status_code}): {exc}") from exc
+                last = exc
+                wait = float(retry_after or 0) if retry_after else 2.0 * (attempt + 1)
+                time.sleep(max(wait, 2.0 * (attempt + 1)))
             except (httpx.HTTPError, KeyError) as exc:
                 last = exc
                 wait = float(retry_after or 0) if retry_after else 2.0 * (attempt + 1)

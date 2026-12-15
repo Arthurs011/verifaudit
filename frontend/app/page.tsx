@@ -3,6 +3,8 @@ import { Card, Chip, SectionTitle } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { fmtDate, pct, statusColor, statusLabel } from "@/lib/format";
 
+export const dynamic = "force-dynamic";
+
 function summaryCounts(audit: { summary?: Record<string, unknown> }): {
   verified: number;
   confirmed: number;
@@ -114,7 +116,7 @@ export default async function DashboardPage() {
 
       <section>
         <SectionTitle>Latest evaluation (benchmark baselines)</SectionTitle>
-        {evalPayload ? (
+        {evalPayload && evalPayload.summaries.length > 0 ? (
           <BaselinesCard summary={evalPayload.summaries[0]} />
         ) : (
           <Card>No evaluation report available. Run `python evaluate.py --mode all` in backend.</Card>

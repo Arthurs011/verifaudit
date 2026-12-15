@@ -104,3 +104,16 @@ def two():
     cands = taint_candidates({"app.py": src})
     sqli = [c for c in cands if c["category"] == "sqli"]
     assert len(sqli) == 1
+
+
+def test_bare_return_and_empty_annassign_do_not_crash():
+    src = '''
+async def handler(items, ctx):
+    x: int
+    async with ctx():
+        async for item in items:
+            if not item:
+                return
+'''
+    cands = taint_candidates({"app.py": src})
+    assert cands == []

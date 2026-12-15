@@ -105,16 +105,26 @@ export interface EvalMode {
   verified_patches?: number;
 }
 
+export type BenchmarkTuple = string | [string, string, string];
+
 export interface EvalReport {
   benchmark: string;
-  ground_truth: string[];
-  candidates: string[];
+  ground_truth?: BenchmarkTuple[];
+  candidates?: BenchmarkTuple[];
   modes: Record<string, EvalMode>;
+}
+
+export interface EvalDetailReport {
+  benchmark: string;
+  repo?: string;
+  ground_truth?: BenchmarkTuple[];
+  candidates?: BenchmarkTuple[];
+  modes: Record<string, unknown>;
 }
 
 export interface EvalPayload {
   summaries: EvalReport[];
-  reports: unknown[];
+  reports: EvalDetailReport[];
 }
 
 const API_BASE =

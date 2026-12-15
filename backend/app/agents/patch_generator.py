@@ -178,6 +178,8 @@ def _current_fn_source(index: RepoIndex, func: str, file: str) -> str:
 
 def generate_patch(candidate: dict, index: RepoIndex, client: LLMClient | None = None) -> Patch | None:
     client = client or LLMClient()
+    if isinstance(client, LLMClient) and not client.is_configured:
+        return None
     func = candidate.get("func", "") or candidate.get("target_func", "")
     file = candidate.get("file", "")
     before = _current_fn_source(index, func, file)

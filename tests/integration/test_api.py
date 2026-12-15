@@ -117,3 +117,59 @@ def test_mutating_endpoints_require_api_key_when_configured(client, stub_audit_r
     finally:
         monkeypatch.delenv("API_KEY", raising=False)
         get_settings.cache_clear()
+
+
+def test_upload_audit_runs_full_pipeline_end_to_end(client, monkeypatch, tmp_path):
+    """Upload a ZIP and execute the real run_audit pipeline (offline, stdlib-only app)."""
+    stdlib_vuln = (
+        "import os\n"
+        "import sqlite3\n"
+        "from types import SimpleNamespace\n"
+        "request = SimpleNamespace(args={}, form={}, values={})\n"
+        "\n"
+        "def login():\n"
+        "    user = request.args.get('user')\n"
+        "    conn = sqlite3.connect('db.sqlite')\n"
+        "    cur = conn.cursor()\n"
+        "    query = \"SELECT * FROM users WHERE name = '\" + user + \"'\"\n"
+        "    cur.execute(query)\n"
+        "    return 'ok'\n"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("proj/app.py", stdlib_vuln)
+
+    monkeypatch.setattr("app.api.routes.REPOS_DIR", tmp_path / "repos")
+    monkeypatch.setattr("app.reporting.report.REPORT_DIR", tmp_path / "reports")
+
+    class InlineThread:
+        def __init__(self, target=None, args=(), kwargs=None, daemon=None):
+            self._t = (target, args, kwargs or {})
+
+        def start(self):
+            target, args, kwargs = self._t
+            target(*args, **kwargs)
+
+    monkeypatch.setattr("app.api.routes.threading.Thread", InlineThread)
+    from app.config import get_settings
+    monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.setenv("PATCH_ENABLED", "true")
+    get_settings.cache_clear()
+    try:
+        r = client.post(
+            "/api/audits/upload?branch=main",
+            files={"file": ("proj.zip", buf.getvalue(), "application/zip")},
+        )
+        assert r.status_code == 200
+        audit_id = r.json()["id"]
+        got = client.get(f"/api/audits/{audit_id}").json()
+        assert got["status"] == "completed", got.get("error")
+        findings = client.get(f"/api/audits/{audit_id}/findings").json()
+        assert any(f["category"] == "sqli" and f["verification_status"] == "confirmed" and f["patch_verified"] for f in findings)
+        rep = client.get(f"/api/audits/{audit_id}/report").json()
+        assert "Security Audit Report" in rep["markdown"]
+    finally:
+        monkeypatch.delenv("LLM_API_KEY", raising=False)
+        monkeypatch.delenv("PATCH_ENABLED", raising=False)
+        get_settings.cache_clear()
+

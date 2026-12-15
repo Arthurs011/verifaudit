@@ -33,7 +33,7 @@ from .models import (
 )
 from .repository.analyzer import scan_repo
 from .repository.graph import build_security_graph
-from .repository.ingest import ingest
+from .repository.ingest import IngestionError, ingest
 from .reporting.report import build_summary, compute_score, write_report
 from .sandbox.runner import SandboxRunner
 from .static_analysis.run import run_static_scan
@@ -82,7 +82,12 @@ def run_audit(audit: Audit, db: Session, repo_url: str | None, branch: str) -> A
             audit.repo_path = str(REPOS_DIR / audit.id / "repo")
         repo_path = Path(audit.repo_path)
         repo_path.parent.mkdir(parents=True, exist_ok=True)
-        dest = ingest(audit.id, repo_url, branch, repo_path)
+        if repo_url == "(upload)":
+            if not repo_path.is_dir():
+                raise IngestionError(f"Uploaded workspace not found at {repo_path}")
+            dest = repo_path
+        else:
+            dest = ingest(audit.id, repo_url, branch, repo_path)
         repo_path = dest
         audit.repo_path = str(repo_path)
         _log(audit, db, "ingest", f"Workspace prepared at {repo_path}")

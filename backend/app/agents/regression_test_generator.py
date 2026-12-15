@@ -421,6 +421,8 @@ def generate_security_test(
 ) -> tuple[str | None, str]:
     """Return (script, feedback). feedback is used for regeneration."""
     client = client or LLMClient()
+    if isinstance(client, LLMClient) and not client.is_configured:
+        return None, "LLM API key not configured"
     func = candidate.get("func", "") or candidate.get("target_func", "")
     file = candidate.get("file", "")
     fn = index.function_index.get(func, {})

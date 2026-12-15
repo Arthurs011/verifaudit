@@ -293,7 +293,9 @@ class _TaintEngine:
             c.evidence["call_site_line"] = call.line
             self.candidates.append(c)
 
-    def _process_expr(self, node: ast.expr, env: dict[str, _Taint]) -> None:
+    def _process_expr(self, node: ast.expr | None, env: dict[str, _Taint]) -> None:
+        if node is None:
+            return
         calls = [c for c in ast.walk(node) if isinstance(c, ast.Call)]
         for call_node in calls:
             call = CallInfo(
@@ -310,26 +312,28 @@ class _TaintEngine:
             return
         raw = unparse(node)
         if raw:
-            for key, spec in self.specs.items():
-                if _contains_placeholder(raw):
-                    continue
-                if self._match_any(raw, spec._sink_re) and self._tainted(env, raw):
-                    self.candidates.append(
-                        ReachCandidate(
-                            category=key,
-                            spec=spec,
-                            file=self.file,
-                            func="-",
-                            target_func="-",
-                            line=node.lineno,
-                            source_expr=self._tainted(env, raw).source_expr,
-                            sink_expr=raw,
-                            source_snippet=_line_of(self.src_lines, node.lineno),
-                            sink_snippet=_snippet(self.src_lines, node.lineno),
-                            path_repr=f"{self._tainted(env, raw).expr} → {raw}",
-                            checks={"kind": "expression_sink"},
+            t_raw = self._tainted(env, raw)
+            if t_raw is not None:
+                for key, spec in self.specs.items():
+                    if _contains_placeholder(raw):
+                        continue
+                    if self._match_any(raw, spec._sink_re):
+                        self.candidates.append(
+                            ReachCandidate(
+                                category=key,
+                                spec=spec,
+                                file=self.file,
+                                func="-",
+                                target_func="-",
+                                line=node.lineno,
+                                source_expr=t_raw.source_expr,
+                                sink_expr=raw,
+                                source_snippet=_line_of(self.src_lines, node.lineno),
+                                sink_snippet=_snippet(self.src_lines, node.lineno),
+                                path_repr=f"{t_raw.expr} → {raw}",
+                                checks={"kind": "expression_sink"},
+                            )
                         )
-                    )
 
     def _mark_assignments(self, targets: list[ast.expr], value: ast.expr, env: dict[str, _Taint]) -> None:
         raw_value = unparse(value)
@@ -351,8 +355,8 @@ class _TaintEngine:
                 self._process_expr(stmt.value, env)
                 self._mark_assignments(stmt.targets, stmt.value, env)
             elif isinstance(stmt, ast.AnnAssign):
-                self._process_expr(stmt.value, env)
                 if stmt.value is not None:
+                    self._process_expr(stmt.value, env)
                     self._mark_assignments([stmt.target], stmt.value, env)
             elif isinstance(stmt, ast.AugAssign):
                 self._process_expr(stmt.value, env)
@@ -362,16 +366,17 @@ class _TaintEngine:
                 env[tname] = _Taint(source_expr=t.source_expr if t else "", expr=tname,
                                     sanitized_for=set(t.sanitized_for) if t else set())
             elif isinstance(stmt, (ast.Expr, ast.Return)):
-                self._process_expr(stmt.value, env)
+                if stmt.value is not None:
+                    self._process_expr(stmt.value, env)
             elif isinstance(stmt, ast.If):
                 self._process_expr(stmt.test, env)
                 self._walk(stmt.body, env)
                 self._walk(stmt.orelse, env)
-            elif isinstance(stmt, (ast.For, ast.While)):
-                self._process_expr(stmt.iter if isinstance(stmt, ast.For) else stmt.test, env)
+            elif isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
+                self._process_expr(stmt.iter if isinstance(stmt, (ast.For, ast.AsyncFor)) else stmt.test, env)
                 self._walk(stmt.body, env)
                 self._walk(stmt.orelse, env)
-            elif isinstance(stmt, ast.With):
+            elif isinstance(stmt, (ast.With, ast.AsyncWith)):
                 for item in stmt.items:
                     self._process_expr(item.context_expr, env)
                 self._walk(stmt.body, env)

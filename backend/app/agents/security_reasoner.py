@@ -100,6 +100,16 @@ def reason_over_candidate(
 ) -> ReasonerVerdict:
     """Ask the model to verdict a single candidate. Never raises on LLM issues."""
     client = client or LLMClient()
+    if isinstance(client, LLMClient) and not client.is_configured:
+        return ReasonerVerdict(
+            is_vulnerable=True,
+            cwe=candidate.get("cwe", ""),
+            confidence=0.5,
+            reason="LLM API key not configured; keeping candidate for deterministic evidence stage",
+            evidence=[],
+            exploitable=False,
+            raw="",
+        )
     prompt = _build_prompt(candidate, index)
     try:
         content, _ = client.chat(SYSTEM_PROMPT, prompt, json_mode=True, max_tokens=1200)

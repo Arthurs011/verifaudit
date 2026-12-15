@@ -74,3 +74,38 @@ def test_chat_builds_message_list(monkeypatch):
     assert captured["json"]["messages"][0]["role"] == "system"
     assert captured["json"]["messages"][1]["content"] == "user msg"
     assert "Authorization" in captured["headers"]
+
+
+def test_is_configured_reflects_api_key(monkeypatch):
+    from app.config import Settings
+
+    assert LLMClient(Settings(llm_api_key="")).is_configured is False
+    assert LLMClient(Settings(llm_api_key="   ")).is_configured is False
+    assert LLMClient(Settings(llm_api_key="sk-test")).is_configured is True
+
+
+def test_complete_does_not_retry_on_401(monkeypatch):
+    import httpx
+    import pytest
+    from app.config import Settings
+
+    calls = 0
+
+    class Resp401:
+        status_code = 401
+        headers = {}
+        request = httpx.Request("POST", "https://example.test/chat/completions")
+
+        def raise_for_status(self):
+            raise httpx.HTTPStatusError("401", request=self.request, response=self)
+
+    def fake_post(*a, **k):
+        nonlocal calls
+        calls += 1
+        return Resp401()
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    client = LLMClient(Settings(llm_api_key="bad-key"))
+    with pytest.raises(RuntimeError, match="401"):
+        client.complete([{"role": "user", "content": "hi"}])
+    assert calls == 1

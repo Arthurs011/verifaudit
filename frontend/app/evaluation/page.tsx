@@ -33,7 +33,20 @@ export default function EvaluationPage() {
     return <Spinner label="Loading latest evaluation…" />;
   }
 
-  const summary = data.summaries[0];
+  const summary = data.summaries?.[0];
+  if (!summary) {
+    return <Empty text="No evaluation summary available." />;
+  }
+  const detailReport = data.reports?.find((r) => r.benchmark === summary.benchmark) ?? data.reports?.[0];
+  const groundTruth = summary.ground_truth ?? detailReport?.ground_truth ?? [];
+  const candidates = summary.candidates ?? detailReport?.candidates ?? [];
+  const modeValues = Object.values(summary.modes);
+  const gtCount = groundTruth.length || (modeValues[0] as { ground_truth?: number } | undefined)?.ground_truth || 0;
+  const candCount = candidates.length || (modeValues[0] as { candidates?: number } | undefined)?.candidates || 0;
+
+  const formatEntry = (g: string | [string, string, string]) =>
+    Array.isArray(g) ? `${g[0]}::${g[1]} (${g[2]})` : g;
+
   const rows = Object.entries(summary.modes).map(([mode, m]) => ({
     mode,
     precision: +(m.precision * 100).toFixed(1),
@@ -55,7 +68,7 @@ export default function EvaluationPage() {
         <h1 className="text-2xl font-bold">Evaluation</h1>
         <p className="mt-1 text-sm text-slate-500">
           Benchmark <span className="font-semibold">{summary.benchmark}</span> · ground truth{" "}
-          {summary.ground_truth.length} vulns · candidates {summary.candidates.length}
+          {gtCount} vulns · candidates {candCount}
         </p>
       </header>
 
@@ -120,12 +133,12 @@ export default function EvaluationPage() {
       <section>
         <SectionTitle>Ground truth</SectionTitle>
         <Card>
-          {summary.ground_truth.length === 0 ? (
+          {groundTruth.length === 0 ? (
             <Empty text="No ground truth entries." />
           ) : (
-            <ul className="list-inside list-disc space-y-1 text-sm text-slate-700">
-              {summary.ground_truth.map((g, i) => (
-                <li key={i}>{g}</li>
+            <ul className="list-inside list-disc space-y-1 text-sm text-slate-700 font-mono">
+              {groundTruth.map((g, i) => (
+                <li key={i}>{formatEntry(g)}</li>
               ))}
             </ul>
           )}
