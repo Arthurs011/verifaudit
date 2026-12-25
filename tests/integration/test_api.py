@@ -154,6 +154,7 @@ def test_upload_audit_runs_full_pipeline_end_to_end(client, monkeypatch, tmp_pat
     from app.config import get_settings
     monkeypatch.setenv("LLM_API_KEY", "")
     monkeypatch.setenv("PATCH_ENABLED", "true")
+    monkeypatch.setenv("VERIFICATION_ENABLED", "true")
     get_settings.cache_clear()
     try:
         r = client.post(
@@ -171,5 +172,6 @@ def test_upload_audit_runs_full_pipeline_end_to_end(client, monkeypatch, tmp_pat
     finally:
         monkeypatch.delenv("LLM_API_KEY", raising=False)
         monkeypatch.delenv("PATCH_ENABLED", raising=False)
+        monkeypatch.delenv("VERIFICATION_ENABLED", raising=False)
         get_settings.cache_clear()
 

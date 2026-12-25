@@ -168,5 +168,45 @@ def test_current_commit_none_for_non_git(tmp_path):
     assert current_commit(tmp_path) is None
 
 
+def test_ingest_github_falls_back_to_default_branch(tmp_path, monkeypatch):
+    calls = []
+
+    class FallbackRepo:
+        @staticmethod
+        def clone_from(url, **kwargs):
+            calls.append(kwargs)
+            if kwargs.get("branch") == "main":
+                raise RuntimeError("fatal: Remote branch main not found in upstream origin")
+            out = Path(kwargs["to_path"])
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "app.py").write_text("x = 1\n")
+
+    monkeypatch.setattr("app.repository.ingest.Repo", FallbackRepo)
+    dest = ingest_github("id", "https://example.test/repo.git", "main", tmp_path / "repo")
+    assert (dest / "app.py").exists()
+    assert len(calls) == 2
+    assert calls[0].get("branch") == "main"
+    assert "branch" not in calls[1]
+
+
+def test_ingest_github_empty_branch_uses_default(tmp_path, monkeypatch):
+    calls = []
+
+    class DefaultRepo:
+        @staticmethod
+        def clone_from(url, **kwargs):
+            calls.append(kwargs)
+            out = Path(kwargs["to_path"])
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "app.py").write_text("x = 1\n")
+
+    monkeypatch.setattr("app.repository.ingest.Repo", DefaultRepo)
+    dest = ingest_github("id", "https://example.test/repo.git", "", tmp_path / "repo")
+    assert (dest / "app.py").exists()
+    assert len(calls) == 1
+    assert "branch" not in calls[0]
+
+
+
 def _unused():
     return Path("/unused")

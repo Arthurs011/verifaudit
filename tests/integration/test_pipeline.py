@@ -90,3 +90,49 @@ def test_reasoner_and_evidence_on_mixed_candidates(tmp_path, monkeypatch):
     assert verdict.is_vulnerable is True
     ev = verify_candidate(c, verdict, index)
     assert ev.classification in ("likely", "possible", "confirmed")
+
+
+def test_run_audit_unsupported_repo_sets_score_none(tmp_path, db_session, monkeypatch):
+    repo_root = tmp_path / "docs_repo"
+    repo_root.mkdir()
+    (repo_root / "README.md").write_text("# Docs")
+
+    monkeypatch.setattr("app.audit.LLMClient", VulnLLM)
+    monkeypatch.setattr("app.reporting.report.REPORT_DIR", tmp_path / "reports")
+
+    audit = Audit(name="docs-only", repo_url=str(repo_root), repo_branch="", repo_path=str(tmp_path / "ws_docs"))
+    db_session.add(audit)
+    db_session.commit()
+
+    run_audit(audit, db_session, str(repo_root), "")
+    db_session.refresh(audit)
+    assert audit.status == AuditStatus.COMPLETED
+    assert audit.security_score is None
+    assert audit.summary.get("python_files") == 0
+    assert audit.summary.get("js_ts_files") == 0
+    assert audit.summary.get("unsupported_reason")
+
+
+def test_run_audit_js_ts_repo_detects_findings(tmp_path, db_session, monkeypatch):
+    repo_root = tmp_path / "web_repo"
+    repo_root.mkdir()
+    (repo_root / "route.ts").write_text(
+        "export function GET(req: any) {\n"
+        "  const q = req.query.q;\n"
+        "  return db.query(`SELECT * FROM items WHERE name = '${q}'`);\n"
+        "}\n"
+    )
+
+    monkeypatch.setattr("app.audit.LLMClient", VulnLLM)
+    monkeypatch.setattr("app.reporting.report.REPORT_DIR", tmp_path / "reports")
+
+    audit = Audit(name="ts-app", repo_url=str(repo_root), repo_branch="", repo_path=str(tmp_path / "ws_ts"))
+    db_session.add(audit)
+    db_session.commit()
+
+    run_audit(audit, db_session, str(repo_root), "")
+    db_session.refresh(audit)
+    assert audit.status == AuditStatus.COMPLETED
+    assert audit.summary.get("js_ts_files") == 1
+    assert audit.security_score is not None
+    assert any(f.category == "sqli" for f in audit.findings)

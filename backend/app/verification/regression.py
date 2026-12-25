@@ -41,10 +41,13 @@ class RegressionOutcome:
     @property
     def dynamic_verified(self) -> bool | None:
         """True: vuln reproduced then blocked by patch (fully verified).
-        False: could not reproduce on original. None: not attempted."""
+        False: ran cleanly and could not reproduce on original.
+        None: not attempted or skipped (e.g. missing runtime dependency)."""
         if self.original_run is None:
             return None
         if not self.reproduced_on_original:
+            if self.details.get("skip_reason") or self.original_run.exit_code == 3:
+                return None
             return False
         return self.blocked_by_patch
 

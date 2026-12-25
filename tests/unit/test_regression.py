@@ -118,3 +118,12 @@ def test_run_result_timeout_flag():
     r = RunResult(exit_code=124, stdout="", stderr="", duration_seconds=1.0, timeout=True)
     assert r.timeout is True
     assert r.exit_code == 124
+
+
+def test_dynamic_verified_none_when_skipped_missing_dep():
+    out = RegressionOutcome(
+        reproduced_on_original=False,
+        original_run=RunResult(3, "SKIP: ModuleNotFoundError('flask')", "", 0.1),
+        details={"skip_reason": "SKIP: ModuleNotFoundError('flask')"},
+    )
+    assert out.dynamic_verified is None

@@ -1,6 +1,6 @@
 import json
 
-from app.evaluation.secbench_adapter import export_valuation, import_ground_truth
+from app.evaluation.secbench_adapter import export_valuation, import_ground_truth, load_secbench_manifest
 
 
 def test_import_ground_truth_json_list(tmp_path):
@@ -50,3 +50,16 @@ def test_export_valuation_writes_cases(tmp_path):
     assert data["tool"] == "AI-Security-Auditor"
     assert data["cases"][0]["mode"] == "static"
     assert "sqli@app.py::login" in data["cases"][0]["true_cwes"]
+
+
+def test_load_secbench_manifest_builds_runner_manifest(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("def login():\n    return 'ok'\n")
+    snap = tmp_path / "secbench_sample.jsonl"
+    snap.write_text('{"file": "app.py", "func": "login", "category": "sqli", "cwe": "CWE-89"}\n')
+    manifest = load_secbench_manifest(snap, repo, bench_id="sb-demo")
+    assert manifest["id"] == "sb-demo"
+    assert manifest["source"] == "secbench"
+    assert manifest["root"] == repo.resolve()
+    assert manifest["ground_truth"][0]["category"] == "sqli"

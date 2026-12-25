@@ -1,0 +1,11 @@
+{
+  "id": "stdlib_api",
+  "description": "Dependency-free Python web-handler benchmark (runs fully offline in local venv). 4 real vulnerabilities, 2 decoy XSS paths, and 3 safe hardened handlers.",
+  "general_type": "web",
+  "ground_truth": [
+    {"file": "app.py", "func": "login", "category": "sqli", "cwe": "CWE-89"},
+    {"file": "app.py", "func": "ping", "category": "cmdi", "cwe": "CWE-78"},
+    {"file": "app.py", "func": "read_doc", "category": "path_traversal", "cwe": "CWE-22"},
+    {"file": "app.py", "func": "greet", "category": "xss", "cwe": "CWE-79"}
+  ]
+}

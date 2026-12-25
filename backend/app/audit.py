@@ -36,6 +36,7 @@ from .repository.graph import build_security_graph
 from .repository.ingest import IngestionError, ingest
 from .reporting.report import build_summary, compute_score, write_report
 from .sandbox.runner import SandboxRunner
+from .static_analysis.js_scan import scan_js_ts_repo
 from .static_analysis.run import run_static_scan
 from .verification.evidence import verify_candidate
 from .verification.regression import SecurityRegressionRunner
@@ -95,15 +96,27 @@ def run_audit(audit: Audit, db: Session, repo_url: str | None, branch: str) -> A
         audit.status = AuditStatus.ANALYZING
         db.commit()
         index = scan_repo(repo_path)
-        _log(audit, db, "analyze", f"Analyzed {len(index.files)} python files, {len(index.function_index)} functions")
+        js_files, js_candidates = scan_js_ts_repo(repo_path)
+        _log(
+            audit,
+            db,
+            "analyze",
+            f"Analyzed {len(index.files)} python files ({len(index.function_index)} functions) and {len(js_files)} JS/TS files",
+        )
 
         audit.status = AuditStatus.STATIC_ANALYSIS
         db.commit()
         static = run_static_scan(index)
-        candidates = static.get("candidates", [])
-        _log(audit, db, "static_analysis",
-             f"Static pass produced {len(candidates)} candidates (backend={static.get('backend')})",
-             {"backend": static.get("backend"), "iris": static.get("iris")})
+        py_candidates = static.get("candidates", [])
+        candidates = py_candidates + js_candidates
+        backend_label = static.get("backend") if not js_files else f"{static.get('backend')}+js_ts"
+        _log(
+            audit,
+            db,
+            "static_analysis",
+            f"Static pass produced {len(candidates)} candidates ({len(py_candidates)} python, {len(js_candidates)} js/ts; backend={backend_label})",
+            {"backend": backend_label, "iris": static.get("iris"), "js_ts_candidates": len(js_candidates)},
+        )
 
         audit.status = AuditStatus.GRAPHING
         db.commit()
@@ -163,28 +176,41 @@ def run_audit(audit: Audit, db: Session, repo_url: str | None, branch: str) -> A
         audit.status = AuditStatus.PATCHING
         db.commit()
         for f in findings:
-            if f.verification_status == VerificationStatus.FALSE_POSITIVE or not settings.patch_enabled:
+            if f.verification_status == VerificationStatus.FALSE_POSITIVE:
+                continue
+            ev_static = (f.evidence or {}).get("checks") or {}
+            if ev_static.get("language") == "js_ts":
+                # Dynamic sandbox runner & deterministic patch templates are Python-only for now.
+                continue
+            if not settings.patch_enabled and not settings.verification_enabled:
                 continue
             _log(audit, db, "patching", f"Generating fix + regression test for {f.cwe} in {f.affected_file}")
             try:
-                pcand = {"file": f.affected_file, "func": f.affected_function or "", "cwe": f.cwe,
-                         "cwe_name": f.cwe_name, "sink_expr": f.sink or "", "category": f.category}
-                patch = build_patch(pcand, index)
-                if patch is None:
-                    patch = generate_patch(pcand, index, client)
-                if patch is None:
+                patch = None
+                if settings.patch_enabled:
+                    pcand = {"file": f.affected_file, "func": f.affected_function or "", "cwe": f.cwe,
+                             "cwe_name": f.cwe_name, "sink_expr": f.sink or "", "category": f.category}
+                    patch = build_patch(pcand, index)
+                    if patch is None:
+                        patch = generate_patch(pcand, index, client)
+                    if patch is not None:
+                        db.add(Patch(finding_id=f.id, diff=patch.diff, before=patch.before, after=patch.after,
+                                     description=patch.description))
+                        f.has_patch = True
+                        db.commit()
+
+                if not settings.verification_enabled:
                     continue
-                db.add(Patch(finding_id=f.id, diff=patch.diff, before=patch.before, after=patch.after,
-                             description=patch.description))
-                f.has_patch = True
-                db.commit()
 
                 audit.status = AuditStatus.TESTING
                 db.commit()
                 outcome = reg_runner.run_for_candidate(
                     {"file": f.affected_file, "func": f.affected_function or f.affected_file,
                      "cwe": f.cwe, "cwe_name": f.cwe_name, "sink_expr": f.sink or "", "source_expr": f.source or "",
-                     "category": f.category}, patch.after, patch.imports or None)
+                     "category": f.category},
+                    patch.after if patch is not None else None,
+                    (patch.imports or None) if patch is not None else None,
+                )
                 if outcome.details.get("generation_errors"):
                     _log(audit, db, "testing", f"Regression test generation retried for {f.cwe}",
                          {"detail": outcome.details["generation_errors"][-1][:400]})
@@ -226,6 +252,10 @@ def run_audit(audit: Audit, db: Session, repo_url: str | None, branch: str) -> A
                 elif dynamic is False and f.verification_status != VerificationStatus.FALSE_POSITIVE:
                     f.verification_status = VerificationStatus.FALSE_POSITIVE
                     f.confidence = Confidence.SUSPECTED
+                    f.has_patch = False
+                    f.patch_verified = False
+                    for p in list(f.patches):
+                        db.delete(p)
                     _log(audit, db, "verification", f"{f.cwe} flagged false positive: regression test did not reproduce")
                 db.commit()
             except Exception as exc:  # noqa: BLE001
@@ -237,8 +267,18 @@ def run_audit(audit: Audit, db: Session, repo_url: str | None, branch: str) -> A
 
         fdicts = [_finding_dict(f) for f in findings]
         summary = build_summary(fdicts)
+        summary["python_files"] = len(index.files)
+        summary["js_ts_files"] = len(js_files)
+        summary["functions_indexed"] = len(index.function_index)
+        if len(index.files) == 0 and len(js_files) == 0:
+            summary["unsupported_reason"] = (
+                "No Python (.py) or JavaScript/TypeScript (.js, .jsx, .ts, .tsx) source files were found. "
+                "No security score was computed."
+            )
+            audit.security_score = None
+        else:
+            audit.security_score = compute_score(fdicts, summary)
         audit.summary = summary
-        audit.security_score = compute_score(fdicts, summary)
 
         report_path = write_report(audit.name, repo_url, audit.security_score, summary, fdicts)
         audit.report_path = str(report_path)

@@ -63,3 +63,29 @@ def test_summarize_reports_all_modes():
     s = summarize(results)
     assert s["modes"]["static"]["tp"] == 1
     assert s["modes"]["static"]["fn"] == 0
+
+
+def test_curated_benchmarks_discover_and_score():
+    from app.evaluation.benchmark import discover_benchmarks
+
+    benches = {b["id"]: b for b in discover_benchmarks()}
+    assert {"vulnapp", "stdlib_api", "safe_app", "node_express"} <= set(benches)
+
+    init_db()
+    db = SessionLocal()
+    try:
+        # Hardened app: 0 true positives, 0 false positives
+        safe_res = summarize(run_benchmark(benches["safe_app"], ["static"], db))
+        assert safe_res["modes"]["static"]["fp"] == 0
+        assert safe_res["modes"]["static"]["tp"] == 0
+
+        # JS/TS benchmark: 5/5 recall, 0 false positives
+        node_res = summarize(run_benchmark(benches["node_express"], ["static"], db))
+        assert node_res["modes"]["static"]["recall"] == 1.0
+        assert node_res["modes"]["static"]["fp"] == 0
+
+        # stdlib_api benchmark: 4/4 recall
+        py_res = summarize(run_benchmark(benches["stdlib_api"], ["static"], db))
+        assert py_res["modes"]["static"]["recall"] == 1.0
+    finally:
+        db.close()

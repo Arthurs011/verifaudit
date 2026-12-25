@@ -22,6 +22,7 @@ from ..audit import run_audit
 from ..database import init_db
 from ..models import Audit
 from ..repository.analyzer import scan_repo
+from ..static_analysis.js_scan import scan_js_ts_repo
 from ..static_analysis.run import run_static_scan
 from .benchmark import candidate_tuple, ground_truth_tuples
 
@@ -29,8 +30,9 @@ from .benchmark import candidate_tuple, ground_truth_tuples
 def _scan(manifest: dict) -> tuple:
     index = scan_repo(manifest["root"])
     static = run_static_scan(index)
-    candidates = static.get("candidates", [])
-    return index, candidates
+    py_candidates = static.get("candidates", [])
+    _, js_candidates = scan_js_ts_repo(manifest["root"])
+    return index, py_candidates + js_candidates
 
 
 def collect_static(manifest: dict) -> dict:

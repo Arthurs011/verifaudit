@@ -1,0 +1,12 @@
+{
+  "id": "node_express",
+  "description": "JavaScript/TypeScript Express + React benchmark covering SQLi, CMDi, Path Traversal, eval code injection, and dangerouslySetInnerHTML plus safe controls.",
+  "general_type": "web",
+  "ground_truth": [
+    {"file": "api.ts", "func": "getUser", "category": "sqli", "cwe": "CWE-89"},
+    {"file": "api.ts", "func": "runHost", "category": "cmdi", "cwe": "CWE-78"},
+    {"file": "api.ts", "func": "readUserFile", "category": "path_traversal", "cwe": "CWE-22"},
+    {"file": "api.ts", "func": "evalExpr", "category": "code_injection", "cwe": "CWE-94"},
+    {"file": "page.tsx", "func": "UnsafeBanner", "category": "xss", "cwe": "CWE-79"}
+  ]
+}

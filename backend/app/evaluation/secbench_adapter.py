@@ -44,6 +44,28 @@ def import_ground_truth(path: str | Path) -> list[dict]:
     return entries
 
 
+def load_secbench_manifest(
+    dataset_path: str | Path,
+    repo_root: str | Path | None = None,
+    bench_id: str | None = None,
+) -> dict:
+    """Build a runner-compatible benchmark manifest from a local SEC-bench snapshot."""
+    ds = Path(dataset_path).resolve()
+    root = Path(repo_root).resolve() if repo_root else ds.parent
+    if not ds.is_file():
+        raise FileNotFoundError(f"SEC-bench snapshot file not found: {ds}")
+    if not root.is_dir():
+        raise FileNotFoundError(f"SEC-bench repository directory not found: {root}")
+    entries = import_ground_truth(ds)
+    return {
+        "id": bench_id or ds.stem,
+        "description": f"Imported from SEC-bench snapshot {ds.name}",
+        "source": "secbench",
+        "root": root,
+        "ground_truth": entries,
+    }
+
+
 def export_valuation(report: dict, out_path: str | Path) -> Path:
     """Write a SEC-bench-style valuation file from a summarized report."""
     cases = []

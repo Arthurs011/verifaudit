@@ -76,3 +76,14 @@ def test_write_report_monkeypatched_dir(tmp_path, monkeypatch):
     assert p.exists()
     assert "demo" in p.name
     assert "# Security Audit Report" in p.read_text()
+
+
+def test_compute_score_caps_possible_penalty():
+    noisy = [{"verification_status": "possible", "severity": "medium", "category": "xss"} for _ in range(55)]
+    summary = build_summary(noisy)
+    assert compute_score(noisy, summary) == 80
+
+
+def test_render_markdown_handles_none_score():
+    md = render_markdown("nonpy", None, None, build_summary([]), [])
+    assert "Security Score: N/A" in md

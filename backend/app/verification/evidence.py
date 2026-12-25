@@ -32,7 +32,10 @@ class EvidenceResult:
         return {"classification": self.classification, "rationale": self.rationale, "checks": self.checks}
 
 
-HTTP_SOURCE_RE = re.compile(r"request\.(args|form|json|values|headers|cookies|params|files)|flask\.request")
+HTTP_SOURCE_RE = re.compile(
+    r"request\.(args|form|json|values|headers|cookies|params|files)|flask\.request"
+    r"|req\.(query|params|body|headers|cookies)|searchParams\.get|useSearchParams|formData"
+)
 HANDLER_FUNC_RE = re.compile(r"(index|get|post|delete|put|view|handle|login|search|download|run|echo)\b", re.I)
 
 
@@ -67,10 +70,26 @@ def verify_candidate(
     dynamic_ok: bool | None = None,
 ) -> EvidenceResult:
     checks: dict[str, dict] = {}
+    is_secret = candidate.get("category") == "hardcoded_secret"
+    is_js = (candidate.get("checks") or {}).get("language") == "js_ts"
+    user_ctrl = (
+        (True, "hardcoded credential detected directly in source code")
+        if is_secret
+        else _check_user_control(candidate.get("source_expr", ""))
+    )
+    ctx_check = (
+        (True, "credential exposure applies regardless of web context")
+        if is_secret
+        else (
+            (True, "JS/TS static security rule matched source file")
+            if is_js
+            else _check_ctx_is_web(candidate, index)
+        )
+    )
     for name, fn in (
-        ("user_input_control", _check_user_control(candidate.get("source_expr", ""))),
+        ("user_input_control", user_ctrl),
         ("no_sanitization", _check_no_sanitization(candidate)),
-        ("web_context", _check_ctx_is_web(candidate, index)),
+        ("web_context", ctx_check),
     ):
         ok, msg = fn
         checks[name] = {"pass": ok, "note": msg}

@@ -18,8 +18,8 @@ def compute_score(findings: list[dict], summary: dict) -> int:
     for f in findings:
         if f.get("verification_status") in ("confirmed", "likely"):
             penalty += severity_weight(f.get("severity", "low"))
-    # cap very noisy unverified candidates
-    penalty += 2 * summary.get("counts", {}).get("possible", 0)
+    # cap very noisy unverified candidates so static-only noise cannot zero out a repo
+    penalty += min(20, 2 * summary.get("counts", {}).get("possible", 0))
     return max(0, min(100, 100 - penalty))
 
 
@@ -44,13 +44,18 @@ def build_summary(findings: list[dict]) -> dict:
     }
 
 
-def render_markdown(audit_name: str, repo_url: str | None, score: int, summary: dict, findings: list[dict]) -> str:
+def render_markdown(audit_name: str, repo_url: str | None, score: int | None, summary: dict, findings: list[dict]) -> str:
+    score_line = (
+        f"- **Security Score: {score}/100**"
+        if score is not None
+        else "- **Security Score: N/A** (no Python or JS/TS source files analyzed)"
+    )
     lines = [
         f"# Security Audit Report — {audit_name}",
         "",
         f"- Repository: {repo_url or '(local)'}",
         f"- Generated: {datetime.utcnow().isoformat(timespec='seconds')}Z",
-        f"- **Security Score: {score}/100**",
+        score_line,
         "",
         "## Executive Summary",
         "",
@@ -106,7 +111,7 @@ def render_markdown(audit_name: str, repo_url: str | None, score: int, summary: 
 def write_report(
     audit_name: str,
     repo_url: str | None,
-    score: int,
+    score: int | None,
     summary: dict,
     findings: list[dict],
 ) -> Path:

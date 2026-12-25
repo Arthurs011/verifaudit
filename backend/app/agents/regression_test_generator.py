@@ -279,6 +279,28 @@ except Exception as _e:
 
 
 def _xss_body(src: str, func: str, arg: str | None, is_web: bool) -> str:
+    # Stub harmless DB/file side effects so non-HTML handlers run to their return
+    # value instead of aborting with OperationalError / FileNotFoundError.
+    stub = """\
+import sqlite3 as _db
+class _XssCur:
+    def execute(self, *a, **k): return self
+    def fetchone(self): return None
+    def fetchall(self): return []
+class _XssConn:
+    def cursor(self): return _XssCur()
+    def commit(self): pass
+    def close(self): pass
+_db.connect = lambda *a, **k: _XssConn()
+sys.modules['sqlite3'].connect = _db.connect
+class _XssFile:
+    def __init__(self, *a): pass
+    def read(self, *a): return ""
+    def write(self, *a): return len(a[0]) if a else 0
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+builtins.open = lambda *a, **k: _XssFile()
+"""
     if arg is None and not is_web:
         call = _direct_sequence(func, _first_param(src))
     elif is_web:
@@ -293,7 +315,7 @@ except Exception as _e:
     print('SKIP:' + repr(_e))
     sys.exit(3)
 """
-    return call + body
+    return stub + call + body
 
 
 def feedback_from_run(stdout: str, stderr: str) -> str:

@@ -158,7 +158,7 @@ export const api = {
   latestEvaluation: () => get<EvalPayload>("/api/evaluations/latest"),
 };
 
-export async function createAudit(repoUrl: string, branch = "main") {
+export async function createAudit(repoUrl: string, branch = "") {
   const res = await fetch(`${API_BASE}/api/audits`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },

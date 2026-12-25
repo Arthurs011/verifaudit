@@ -117,3 +117,26 @@ async def handler(items, ctx):
 '''
     cands = taint_candidates({"app.py": src})
     assert cands == []
+
+
+def test_untainted_params_and_fstrings_do_not_emit_empty_source_candidates():
+    src = '''
+from pathlib import Path
+
+def report(data_dir, title, rank):
+    p = Path(data_dir)
+    lines = [f"## {rank}. {title}"]
+    print(f"loading from {p}")
+    return "\\n".join(lines)
+'''
+    cands = taint_candidates({"app.py": src})
+    assert cands == [], cands
+
+
+def test_source_snippet_points_to_source_line():
+    cands = taint_candidates({"app.py": SQLI_SRC})
+    sqli = [c for c in cands if c["category"] == "sqli"]
+    assert sqli
+    assert "request.args.get" in sqli[0]["source_snippet"]
+    assert "cur.execute" not in sqli[0]["source_snippet"]
+

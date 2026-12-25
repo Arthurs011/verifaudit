@@ -63,6 +63,7 @@ class ReachCandidate:
 class _Taint:
     source_expr: str
     expr: str
+    source_line: int = 0
     sanitized_for: set[str] = field(default_factory=set)
 
 
@@ -118,20 +119,28 @@ class _TaintEngine:
                 return expr
         return ""
 
-    def _tainted(self, env: dict[str, _Taint], expr: str) -> _Taint | None:
+    def _tainted(self, env: dict[str, _Taint], expr: str, default_line: int = 0) -> _Taint | None:
         if not expr:
             return None
         # literal source expression, e.g. `request.args.get('x')` passed directly
         if self._source_for_expr(expr):
-            return _Taint(source_expr=expr, expr=expr)
+            return _Taint(source_expr=expr, expr=expr, source_line=default_line)
         # direct variable reference
         m = re.fullmatch(r"([A-Za-z_]\w*)", expr)
         if m:
-            return env.get(m.group(1))
+            t = env.get(m.group(1))
+            return t if t is not None and t.source_expr else None
         # attribute / subscript referencing a tainted var
         for var, t in env.items():
+            if not t.source_expr:
+                continue
             if re.search(rf"\b{re.escape(var)}\b", expr):
-                return _Taint(source_expr=t.source_expr, expr=expr, sanitized_for=set(t.sanitized_for))
+                return _Taint(
+                    source_expr=t.source_expr,
+                    expr=expr,
+                    source_line=t.source_line or default_line,
+                    sanitized_for=set(t.sanitized_for),
+                )
         return None
 
     def _is_sanitized_for(self, t: _Taint, category: str) -> bool:
@@ -164,7 +173,7 @@ class _TaintEngine:
             # ---- sink detection
             if self._match_any(call.expr, spec._sink_re):
                 for i, arg in enumerate(args):
-                    t = self._tainted(env, arg)
+                    t = self._tainted(env, arg, call.line)
                     if t is None:
                         continue
                     checks: dict = {"category": key, "parameterized": False, "shell_flag": False}
@@ -193,6 +202,7 @@ class _TaintEngine:
                         sanitized = True
 
                     if not sanitized:
+                        src_line = t.source_line or call.line
                         self.candidates.append(
                             ReachCandidate(
                                 category=key,
@@ -203,12 +213,12 @@ class _TaintEngine:
                                 line=call.line,
                                 source_expr=t.source_expr,
                                 sink_expr=call.expr,
-                                source_snippet=_line_of(self.src_lines, call.line),
+                                source_snippet=_line_of(self.src_lines, src_line),
                                 sink_snippet=_snippet(self.src_lines, call.line),
-                                path_repr=f"{t.expr} → {call.expr}",
+                                path_repr=f"{t.source_expr} → {call.expr}",
                                 sanitized=False,
                                 checks=checks,
-                                evidence={"sink_arg_index": i},
+                                evidence={"sink_arg_index": i, "source_line": src_line},
                             )
                         )
                 continue
@@ -268,7 +278,12 @@ class _TaintEngine:
         eng.current_func = qual
         eng.call_chain = eng_chain
         env = {
-            p: _Taint(source_expr=t.source_expr, expr=t.expr, sanitized_for=set(t.sanitized_for))
+            p: _Taint(
+                source_expr=t.source_expr,
+                expr=t.expr,
+                source_line=t.source_line,
+                sanitized_for=set(t.sanitized_for),
+            )
             for p, t in bound.items()
         }
         start = len(eng.candidates)
@@ -312,8 +327,9 @@ class _TaintEngine:
             return
         raw = unparse(node)
         if raw:
-            t_raw = self._tainted(env, raw)
+            t_raw = self._tainted(env, raw, node.lineno)
             if t_raw is not None:
+                src_line = t_raw.source_line or node.lineno
                 for key, spec in self.specs.items():
                     if _contains_placeholder(raw):
                         continue
@@ -328,10 +344,11 @@ class _TaintEngine:
                                 line=node.lineno,
                                 source_expr=t_raw.source_expr,
                                 sink_expr=raw,
-                                source_snippet=_line_of(self.src_lines, node.lineno),
+                                source_snippet=_line_of(self.src_lines, src_line),
                                 sink_snippet=_snippet(self.src_lines, node.lineno),
-                                path_repr=f"{t_raw.expr} → {raw}",
+                                path_repr=f"{t_raw.source_expr} → {raw}",
                                 checks={"kind": "expression_sink"},
+                                evidence={"source_line": src_line},
                             )
                         )
 
@@ -339,15 +356,18 @@ class _TaintEngine:
         raw_value = unparse(value)
         if not raw_value:
             return
-        t = self._tainted(env, raw_value)
+        t = self._tainted(env, raw_value, getattr(value, "lineno", 0))
         for target in targets:
             tname = unparse(target)
-            if t is not None:
+            if t is not None and t.source_expr:
                 env[tname] = _Taint(
-                    source_expr=t.source_expr, expr=tname, sanitized_for=set(t.sanitized_for)
+                    source_expr=t.source_expr,
+                    expr=tname,
+                    source_line=t.source_line or getattr(value, "lineno", 0),
+                    sanitized_for=set(t.sanitized_for),
                 )
             else:
-                env[tname] = _Taint(source_expr="", expr=tname)
+                env.pop(tname, None)
 
     def _walk(self, body: list[ast.stmt], env: dict[str, _Taint]) -> None:
         for stmt in body:
@@ -361,10 +381,17 @@ class _TaintEngine:
             elif isinstance(stmt, ast.AugAssign):
                 self._process_expr(stmt.value, env)
                 raw = unparse(stmt.value)
-                t = self._tainted(env, raw)
+                t = self._tainted(env, raw, getattr(stmt.value, "lineno", 0))
                 tname = unparse(stmt.target)
-                env[tname] = _Taint(source_expr=t.source_expr if t else "", expr=tname,
-                                    sanitized_for=set(t.sanitized_for) if t else set())
+                if t is not None and t.source_expr:
+                    env[tname] = _Taint(
+                        source_expr=t.source_expr,
+                        expr=tname,
+                        source_line=t.source_line or getattr(stmt.value, "lineno", 0),
+                        sanitized_for=set(t.sanitized_for),
+                    )
+                else:
+                    env.pop(tname, None)
             elif isinstance(stmt, (ast.Expr, ast.Return)):
                 if stmt.value is not None:
                     self._process_expr(stmt.value, env)
@@ -395,7 +422,7 @@ class _TaintEngine:
     def scan_function(self, fn: FunctionInfo, env: dict[str, _Taint] | None = None) -> list[ReachCandidate]:
         self.current_func = fn.name
         if env is None:
-            env = {p: _Taint(source_expr="", expr=p) for p in fn.params}
+            env = {}
         start = len(self.candidates)
         self._walk(fn.node.body, env)
         new = self.candidates[start:]
@@ -437,6 +464,5 @@ def scan_repo(
         for name, fn in funcs.items():
             if name == "__source__":
                 continue
-            env = {p: _Taint(source_expr="", expr=p) for p in fn.params}
-            caps.extend(engine.scan_function(fn, env))
+            caps.extend(engine.scan_function(fn, {}))
     return _dedupe(caps)

@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 class AuditCreate(BaseModel):
     repo_url: str | None = None
-    branch: str = "main"
+    branch: str = ""
 
 
 class FindingOut(BaseModel):

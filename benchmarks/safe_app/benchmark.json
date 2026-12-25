@@ -1,0 +1,6 @@
+{
+  "id": "safe_app",
+  "description": "Hardened Python app with parameterized SQL, arg-list subprocess, basename path checks, and escaped HTML. Zero real vulnerabilities.",
+  "general_type": "web",
+  "ground_truth": []
+}

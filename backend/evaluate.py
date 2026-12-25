@@ -30,7 +30,7 @@ os.environ["ALLOW_LOCAL_REPO_PATHS"] = "1"
 from app.database import SessionLocal, init_db
 from app.evaluation.benchmark import discover_benchmarks
 from app.evaluation.runner import run_benchmark, summarize
-from app.evaluation.secbench_adapter import export_valuation
+from app.evaluation.secbench_adapter import export_valuation, load_secbench_manifest
 
 ALL_MODES = ["static", "llm_triage", "proposed"]
 OUT_DIR = Path(__file__).resolve().parent.parent / "storage" / "results" / "evaluation"
@@ -94,12 +94,17 @@ def render_markdown(reports: list[dict], summaries: list[dict]) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description="AI Security Auditor — evaluation mode")
     parser.add_argument("--bench", default="", help="benchmark id(s) comma separated; empty = all")
+    parser.add_argument("--secbench", default="", help="path to a local SEC-bench JSON/JSONL ground-truth snapshot")
+    parser.add_argument("--secbench-repo", default="", help="repo root directory for --secbench (defaults to snapshot parent)")
     parser.add_argument("--mode", default="all", help="comma separated of static,llm_triage,proposed; 'all' default")
     parser.add_argument("--out", default="", help="output md path (default: storage/results/evaluation/<ts>.md)")
     args = parser.parse_args()
 
-    benchers = [b for b in discover_benchmarks()
-                if not args.bench or b["id"] in {s.strip() for s in args.bench.split(",")}]
+    if args.secbench:
+        benchers = [load_secbench_manifest(args.secbench, args.secbench_repo or None)]
+    else:
+        benchers = [b for b in discover_benchmarks()
+                    if not args.bench or b["id"] in {s.strip() for s in args.bench.split(",")}]
     if not benchers:
         raise SystemExit(f"no benchmarks found (bench={args.bench!r}); put a benchmark.json under benchmarks/<id>/")
 

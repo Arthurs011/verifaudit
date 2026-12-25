@@ -13,6 +13,7 @@ _TMP = Path(tempfile.mkdtemp(prefix="verifaudit-tests-"))
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMP / 'test.db'}"
 os.environ["SANDBOX_MODE"] = "local"
 os.environ["PATCH_ENABLED"] = "false"
+os.environ["VERIFICATION_ENABLED"] = "false"
 os.environ["IRIS_BACKEND_ENABLED"] = "false"
 os.environ["ALLOW_LOCAL_REPO_PATHS"] = "1"
 

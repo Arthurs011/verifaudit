@@ -108,19 +108,23 @@ def ingest_zip(audit_id: str, zip_bytes: bytes, repo_path: Path) -> Path:
 def ingest_github(
     audit_id: str,
     url: str,
-    branch: str,
+    branch: str | None,
     repo_path: Path,
     local_only: bool = False,
 ) -> Path:
     """Populate `repo_path` (isolated workspace) with the repository content.
 
     `local_only=True` means `url` is already a path on disk; we copy it.
+    If `branch` is empty/None, clones the remote's default branch. If an
+    explicit branch is missing on the remote (e.g. `main` vs `master`), falls
+    back to cloning the remote's default branch.
     """
     repo_path = Path(repo_path)
     if repo_path.exists():
         shutil.rmtree(repo_path)
     repo_path.mkdir(parents=True, exist_ok=True)
 
+    wanted_branch = (branch or "").strip()
     try:
         if local_only:
             src = Path(url)
@@ -131,19 +135,28 @@ def ingest_github(
             tmp = repo_path.parent / f"clone-{audit_id[:8]}"
             if tmp.exists():
                 shutil.rmtree(tmp)
-            Repo.clone_from(
-                url,
-                to_path=str(tmp),
-                branch=branch,
-                depth=1,
-                single_branch=True,
-            )
+            clone_kwargs: dict = {"to_path": str(tmp), "depth": 1, "single_branch": True}
+            if wanted_branch:
+                clone_kwargs["branch"] = wanted_branch
+            try:
+                Repo.clone_from(url, **clone_kwargs)
+            except Exception as first_exc:
+                err_txt = str(first_exc).lower()
+                missing_branch = wanted_branch and (
+                    "not found in upstream" in err_txt or "remote branch" in err_txt
+                )
+                if not missing_branch:
+                    raise
+                if tmp.exists():
+                    shutil.rmtree(tmp)
+                Repo.clone_from(url, to_path=str(tmp), depth=1, single_branch=True)
             _copy_tree(tmp, repo_path)
             shutil.rmtree(tmp)
     except IngestionError:
         raise
     except Exception as exc:  # noqa: BLE001 - surface a friendly message
-        raise IngestionError(f"Could not clone {url} on branch {branch}: {exc}") from exc
+        label = f"branch {wanted_branch}" if wanted_branch else "default branch"
+        raise IngestionError(f"Could not clone {url} on {label}: {exc}") from exc
 
     _validate_size(repo_path)
     return repo_path
